@@ -43,7 +43,7 @@ def prepare_reference(source, destination, max_size):
 
 
 def add_edit_arguments(parser, *, backend):
-    parser.add_argument("--photos", required=True, type=Path, help="directory of original PNG photos")
+    parser.add_argument("--photos", required=True, type=Path, help="directory of original PNG photos (searched recursively, so an angle subfolder works too)")
     parser.add_argument("--output", required=True, type=Path, help="directory for this run's edited PNGs")
     parser.add_argument("--plan", type=Path, default=HERE / "cabinet_edits.json", help="JSON mapping PNG names to edit types")
     parser.add_argument("--identity", type=Path, default=HERE / "selected/P001/portrait.png",
@@ -93,29 +93,33 @@ def cmd_edit(args):
 
     if args.size < 64 or args.size % 16:
         parser.error("--size must be at least 64 and a multiple of 16")
-    if args.photos.resolve() == args.output.resolve():
-        parser.error("--output must be a separate directory from --photos")
+    if args.output.resolve().is_relative_to(args.photos.resolve()):
+        parser.error("--output must be outside the --photos directory")
     try:
         plan = json.loads(args.plan.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         parser.error(str(error))
     if not isinstance(plan, dict) or not plan:
         parser.error("the plan must be a JSON object mapping PNG names to edit types")
-    names = list(dict.fromkeys(args.only)) if args.only else list(plan)
+    # Photos may sit in angle subfolders; find them by filename anywhere under --photos.
+    photos = {path.name: path for path in sorted(args.photos.rglob("*")) if path.suffix.lower() == ".png"}
+    names = list(dict.fromkeys(args.only)) if args.only else [name for name in plan if name in photos]
+    if not names:
+        parser.error(f"no photos from the plan found under {args.photos}")
     for name in names:
         if Path(name).name != name or Path(name).suffix.lower() != ".png" or name not in plan:
             parser.error(f"{name!r} must be a PNG filename in the plan")
         edit_type = plan[name]
         if not isinstance(edit_type, str) or edit_type not in PROMPTS:
             parser.error(f"unknown edit type for {name}: {edit_type!r}")
-        if not (args.photos / name).is_file():
-            parser.error(f"missing photo: {args.photos / name}")
+        if name not in photos:
+            parser.error(f"missing photo: {name} is not under {args.photos}")
     if not args.identity.is_file():
         parser.error("--identity must be an image file")
     if args.dry_run:
         print(f"Identity reference: {args.identity}")
         for name in names:
-            print(f"{name}: {plan[name]}")
+            print(f"{photos[name].parent.name}/{name}: {plan[name]}")
         return
     if args.backend == "mflux" and (args.model_path is None or not args.model_path.is_dir()):
         parser.error("--model-path must be a directory containing local MFLUX Klein 4B weights")
@@ -135,7 +139,7 @@ def cmd_edit(args):
         for index, name in enumerate(remaining, start=1):
             edit_type = plan[name]
             prompt = f"{PROMPTS[edit_type]} {KEEP_SCENE}"
-            width, height = prepare_reference(args.photos / name, scene, (args.size, args.size))
+            width, height = prepare_reference(photos[name], scene, (args.size, args.size))
             width = max(16, round(width / 16) * 16)
             height = max(16, round(height / 16) * 16)
             print(f"[{index}/{len(remaining)}] {name} ({edit_type}, {width}×{height})", flush=True)
