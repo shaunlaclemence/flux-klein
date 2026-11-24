@@ -1,0 +1,46 @@
+# FLUX.2 [klein] 4B: prompt iteration for the likeness test set
+
+Finds the best prompt for each of the test plan's four shots, then generates the full set.
+
+| File | What it is |
+|---|---|
+| `plan.json` | Players (fictional, with pool and skin-tone target) and the prompt variants per shot |
+| `iterate.py` | The pipeline: `run`, `pick`, `batch`, `sheet` |
+| `flux_klein.py` | Model loading and one-off generation |
+| `runs/<round>/` | Images, `manifest.jsonl` log, and `index.html` contact sheet per round |
+| `selected/` | The images you picked as references, plus `selected.json` |
+
+## The loop
+
+Shots build on each other: **portrait → gameplay → dim → alt**. For each shot:
+
+1. **Run** every prompt variant for one or two development players. Use `--size 768` to explore faster.
+   ```powershell
+   uv run iterate.py run --round r1 --player P001 --player P002 --shot portrait --seeds 1 2 --size 768
+   ```
+2. **Review** `runs/r1/index.html` in a browser. Each image shows its prompt and the exact `pick` command.
+   You can also ask Claude to review the round against the shot's goal.
+3. **Refine.** Edit the variants in `plan.json`, or try a new prompt directly:
+   ```powershell
+   uv run iterate.py run --round r2 --player P001 --shot portrait --only-custom --prompt "close-up headshot of {person}, ..."
+   ```
+4. **Pick** the best image as that player's reference for the next shot, and `--promote` its prompt:
+   ```powershell
+   uv run iterate.py pick --round r2 --player P001 --shot portrait --variant 3 --seed 1 --promote
+   ```
+
+When all four shots have a promoted prompt, generate everyone in one go:
+
+```powershell
+uv run iterate.py batch --round final --seed 1
+```
+
+## Rules built in
+
+- **Golden players stay out of tuning.** `run` refuses them; only `batch` generates them, with the promoted prompts.
+- **Everything is logged.** Each image's player ID, pool, shot, model, prompt, seed, references, time and peak GPU memory go into `runs/<round>/manifest.jsonl`.
+- **Nothing is redone.** The same prompt and seed in the same round is skipped, so you can rerun a command safely.
+
+## Speed on the 6 GB laptop
+
+About 3 minutes to load the model per command, then roughly 1–1.5 minutes per 1024 px image. Explore at 768 px, then confirm the winner at 1024.

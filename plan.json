@@ -1,0 +1,89 @@
+{
+  "model": "black-forest-labs/FLUX.2-klein-4B",
+  "defaults": {
+    "width": 1024,
+    "height": 1024,
+    "steps": 4,
+    "guidance": 1.0
+  },
+  "players": [
+    {
+      "id": "P001",
+      "pool": "development",
+      "person": "a fictional man in his early 30s with short dark hair and light skin",
+      "intended_identity": "White",
+      "monk_tone_target": 3
+    },
+    {
+      "id": "P002",
+      "pool": "development",
+      "person": "a fictional woman in her late 20s with long black braided hair and deep brown skin",
+      "intended_identity": "Black",
+      "monk_tone_target": 9
+    },
+    {
+      "id": "P003",
+      "pool": "development",
+      "person": "a fictional man in his 50s with short grey hair, grey stubble and medium tan skin",
+      "intended_identity": "South Asian",
+      "monk_tone_target": 6
+    },
+    {
+      "id": "G001",
+      "pool": "golden",
+      "person": "a fictional woman in her 40s with shoulder-length auburn hair and fair skin",
+      "intended_identity": "White",
+      "monk_tone_target": 2
+    }
+  ],
+  "shots": {
+    "portrait": {
+      "goal": "Front-facing headshot under neutral light. Establishes the player's likeness and is used for skin-tone annotation.",
+      "refs": [],
+      "best": "passport-style colour photo of {person}, facing the camera directly, relaxed neutral expression, evenly lit with no harsh shadows, plain light grey backdrop, natural skin texture",
+      "variants": [
+        "photorealistic front-facing studio headshot of {person}, looking straight at the camera, neutral expression, soft even lighting, plain light grey background, head and shoulders, sharp focus on the face",
+        "passport-style colour photo of {person}, facing the camera directly, relaxed neutral expression, evenly lit with no harsh shadows, plain light grey backdrop, natural skin texture",
+        "high-resolution DSLR portrait of {person}, centred head and shoulders, eyes to camera, neutral expression, diffuse daylight from the front, plain light grey wall, realistic skin detail"
+      ]
+    },
+    "gameplay": {
+      "goal": "Still from the lane camera inside the ball-shooting arcade cabinet (see references/): a TP-Link 4K camera on the cabinet's left side rail near the top of the lane (left as seen from the hoop looking at the player), aimed back down the sloped wooden lane toward the front of the cabinet and yawed slightly inward. The hoop is behind the camera, so no hoop is visible. Foreground: the sloped lane and the ball tray. Side walls: a normal black wire cage with a square-grid mesh, ending at the cabinet front. The player stands outside the cabinet behind its waist-high front control panel, upright and neutral, visible from the waist up, looking straight up the lane rather than into the lens. Background: the arcade. Outside the cage the venue floor is dark arcade carpet; light wood only on the lane.",
+      "aspect": "16:9",
+      "negative": "looking at the camera, eye contact, staring into the lens, looking at the viewer, posed, basketball hoop, rim, backboard, net, scoreboard, long corridor, fisheye lens distortion, full body, legs, feet, text, logo, watermark, wooden floor outside the cage",
+      "refs": [
+        "portrait"
+      ],
+      "best": "photo from a small 4K camera mounted high up on the left side of the cage inside an arcade ball-shooting game cabinet, near the top of the lane, looking steeply down and back along the lane toward the front of the machine, turned inward toward the middle of the lane. Because the camera sits high on the left, the left cage wall passes close to the lens along the left edge of the frame, the lane runs diagonally away from the bottom left, and everything is seen from above. In the foreground the sloped light-wood lane runs down toward the front of the cabinet, where a row of orange balls rests in the ball tray just behind the cabinet's waist-high front control panel with LED trim. Both sides of the lane are enclosed by a black wire cage with a square-grid mesh, which runs down to the front of the cabinet and ends there. The light wood is only the lane surface inside the cage; the venue floor outside the cage, on both sides and behind the player, is dark patterned arcade carpet. The person from the reference image, with the identical face, hair and clothes, stands just outside the machine behind the front control panel, upright in a relaxed neutral pose with arms at their sides, visible from the waist up above the panel, head level, looking straight up the lane toward a point just above the camera. Behind them is a busy arcade with game machines and colourful lights. Realistic photo, even lighting",
+      "variants": [
+        "photo from a small 4K camera mounted high up on the left side of the cage inside an arcade ball-shooting game cabinet, near the top of the lane, looking steeply down and back along the lane toward the front of the machine, turned inward toward the middle of the lane. Because the camera sits high on the left, the left cage wall passes close to the lens along the left edge of the frame, the lane runs diagonally away from the bottom left, and everything is seen from above. In the foreground the sloped light-wood lane runs down toward the front of the cabinet, where a row of orange balls rests in the ball tray just behind the cabinet's waist-high front control panel with LED trim. Both sides of the lane are enclosed by a black wire cage with a square-grid mesh, which runs down to the front of the cabinet and ends there. The light wood is only the lane surface inside the cage; the venue floor outside the cage, on both sides and behind the player, is dark patterned arcade carpet. The person from the reference image, with the identical face and hair, wearing exactly the same short-sleeved grey t-shirt as in the reference image, stands just outside the machine behind the front control panel, upright in a relaxed neutral pose with arms at their sides, visible from the waist up above the panel. Their head is level and their eyes look straight ahead at their own eye height toward the far end of the cabinet, so their gaze passes below the high camera. Behind them is a busy arcade with game machines and colourful lights. Realistic photo, even lighting",
+        "photo from a small 4K camera mounted high up on the left side of the cage inside an arcade ball-shooting game cabinet, near the top of the lane, looking steeply down and back along the lane toward the front of the machine, turned inward toward the middle of the lane. Because the camera sits high on the left, the left cage wall passes close to the lens along the left edge of the frame, the lane runs diagonally away from the bottom left, and everything is seen from above. In the foreground the sloped light-wood lane runs down toward the front of the cabinet, where a row of orange balls rests in the ball tray just behind the cabinet's waist-high front control panel with LED trim. Both sides of the lane are enclosed by a black wire cage with a square-grid mesh, which runs down to the front of the cabinet and ends there. The light wood is only the lane surface inside the cage; the venue floor outside the cage, on both sides and behind the player, is dark patterned arcade carpet. The person from the reference image, with the identical face and hair, in the same short-sleeved grey t-shirt as the reference image, stands just outside the machine behind the front control panel, upright and relaxed, arms at their sides, visible from the waist up above the panel. They face straight down the lane with a level head, calmly watching a point at their own eye level on the far end of the cabinet, well below the camera, so the camera sees them from above while they look past underneath it. Behind them is a busy arcade with game machines and colourful lights. Realistic photo, even lighting"
+      ]
+    },
+    "dim": {
+      "goal": "The gameplay frame relit dim. Face, pose and crop stay the same; only the lighting changes.",
+      "aspect": "16:9",
+      "refs": [
+        "gameplay",
+        "portrait"
+      ],
+      "best": null,
+      "variants": [
+        "the same photo as the first reference image with the same person, face, pose, clothing and framing, but relit with dim evening bar lighting: low warm light and coloured neon accents, darker overall; keep the face recognisable as the person in the second reference image",
+        "relight the first reference image to a dark venue at night: lights dimmed, warm low lighting with blue and pink neon spill, everything else unchanged, same person and same composition"
+      ]
+    },
+    "alt": {
+      "goal": "New viewing angle and expression, using the original portrait as the identity reference.",
+      "aspect": "16:9",
+      "refs": [
+        "portrait"
+      ],
+      "best": null,
+      "variants": [
+        "the same person as in the reference image, identical face, celebrating a win at an arcade game with a big smile, seen from a low side angle, waist-up, in a busy bar venue with arcade machines",
+        "photo of the person from the reference image, same face and hair, laughing and pointing at an arcade screen, viewed from the side and slightly below, waist-up, social gaming bar background"
+      ]
+    }
+  }
+}

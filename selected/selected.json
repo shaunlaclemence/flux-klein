@@ -1,0 +1,27 @@
+{
+  "P001": {
+    "portrait": {
+      "image": "selected/P001/portrait.png",
+      "source": "runs/r1/P001/portrait/v1_fad6e1_s1.png",
+      "round": "r1",
+      "variant": 1,
+      "seed": 1,
+      "template": "passport-style colour photo of {person}, facing the camera directly, relaxed neutral expression, evenly lit with no harsh shadows, plain light grey backdrop, natural skin texture",
+      "prompt": "passport-style colour photo of a fictional man in his early 30s with short dark hair and light skin, facing the camera directly, relaxed neutral expression, evenly lit with no harsh shadows, plain light grey backdrop, natural skin texture"
+    },
+    "gameplay": {
+      "image": "selected/P001/gameplay.png",
+      "source": "tests/floorfix_s3.png",
+      "derived_from": "runs/r11/P001/gameplay/v0_cc0e4c_s1.png",
+      "round": "r11",
+      "variant": 0,
+      "seed": 1,
+      "template": "photo from a small 4K camera mounted high up on the left side of the cage inside an arcade ball-shooting game cabinet, near the top of the lane, looking steeply down and back along the lane toward the front of the machine, turned inward toward the middle of the lane. Because the camera sits high on the left, the left cage wall passes close to the lens along the left edge of the frame, the lane runs diagonally away from the bottom left, and everything is seen from above. In the foreground the sloped light-wood lane runs down toward the front of the cabinet, where a row of orange balls rests in the ball tray just behind the cabinet's waist-high front control panel with LED trim. Both sides of the lane are enclosed by a black wire cage with a square-grid mesh, which runs down to the front of the cabinet and ends there. The person from the reference image, with the identical face, hair and clothes, stands just outside the machine behind the front control panel, upright in a relaxed neutral pose with arms at their sides, visible from the waist up above the panel, head level, looking straight up the lane toward a point just above the camera. Behind them is a busy arcade with game machines and colourful lights. Realistic photo, even lighting",
+      "prompt": "photo from a small 4K camera mounted high up on the left side of the cage inside an arcade ball-shooting game cabinet, near the top of the lane, looking steeply down and back along the lane toward the front of the machine, turned inward toward the middle of the lane. Because the camera sits high on the left, the left cage wall passes close to the lens along the left edge of the frame, the lane runs diagonally away from the bottom left, and everything is seen from above. In the foreground the sloped light-wood lane runs down toward the front of the cabinet, where a row of orange balls rests in the ball tray just behind the cabinet's waist-high front control panel with LED trim. Both sides of the lane are enclosed by a black wire cage with a square-grid mesh, which runs down to the front of the cabinet and ends there. The person from the reference image, with the identical face, hair and clothes, stands just outside the machine behind the front control panel, upright in a relaxed neutral pose with arms at their sides, visible from the waist up above the panel, head level, looking straight up the lane toward a point just above the camera. Behind them is a busy arcade with game machines and colourful lights. Realistic photo, even lighting",
+      "fix_edit": {
+        "seed": 3,
+        "prompt": "keep this exact photo unchanged ... change only the floor outside the cage on the left side of the frame: the light wooden boards there become dark patterned arcade carpet"
+      }
+    }
+  }
+}

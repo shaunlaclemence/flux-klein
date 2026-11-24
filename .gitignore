@@ -1,0 +1,14 @@
+# Run logs
+*.log
+
+# Generated rounds and one-off tests (kept locally, not in the repo)
+runs/
+tests/
+
+# Loose one-off images in the root (picks live in selected/)
+/*.png
+
+# Python
+__pycache__/
+*.pyc
+.venv/
