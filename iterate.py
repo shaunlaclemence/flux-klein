@@ -248,7 +248,9 @@ def cmd_run(args):
 def cmd_pick(args):
     plan = read_json(PLAN_PATH, None)
     get_player(plan, args.player)
-    get_shot(plan, args.shot)
+    swap = swap_slots(plan).get(args.shot)
+    if not swap:
+        get_shot(plan, args.shot)
     matches = [r for r in read_manifest(args.round)
                if r["player"] == args.player and r["shot"] == args.shot
                and r["variant"] == args.variant and r["seed"] == args.seed]
@@ -266,9 +268,14 @@ def cmd_pick(args):
     write_json(SELECTED_PATH, selected)
     print(f"Picked {rec['image']} as {args.player} {args.shot} -> {rel(dest)}")
     if args.promote:
-        plan["shots"][args.shot]["best"] = rec.get("variant_spec", rec["template"])
+        if swap:
+            plan["swap"]["best"][swap["kind"]] = rec.get("variant_spec", rec["template"])
+            label = f"{swap['kind']} swap"
+        else:
+            plan["shots"][args.shot]["best"] = rec.get("variant_spec", rec["template"])
+            label = args.shot
         write_json(PLAN_PATH, plan)
-        print(f"Promoted its prompt as the best {args.shot} prompt in plan.json")
+        print(f"Promoted its prompt as the best {label} prompt in plan.json")
 
 
 def cmd_batch(args):
@@ -303,6 +310,107 @@ def cmd_sheet(args):
     print(f"Contact sheet: {build_sheet(args.round)}")
 
 
+# ---------- person swap in real cabinet photos ----------
+
+def swap_slots(plan):
+    return plan.get("swap", {}).get("slots", {})
+
+
+def cached_ref(round_name, source, box):
+    """Downscale a reference photo once per round (orientation and colour profile fixed).
+    Returns the cached copy's path; the name carries the source and size, so it never goes stale."""
+    from edit_photos import prepare_reference
+
+    dest = RUNS / round_name / "_refs" / f"{source.stem}_{short_hash(rel(source))}_{box[0]}x{box[1]}.png"
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        prepare_reference(source, dest, box)
+    return dest
+
+
+def cmd_swap(args):
+    from PIL import Image
+
+    plan = read_json(PLAN_PATH, None)
+    cfg = plan.get("swap") or sys.exit("plan.json has no swap section.")
+    photos = HERE / cfg["photos"]
+    slots = list(dict.fromkeys(args.slot)) if args.slot else list(cfg["slots"])
+    for slot in slots:
+        if slot not in cfg["slots"]:
+            sys.exit(f"Unknown slot {slot}. Slots: {', '.join(cfg['slots'])}")
+        for key in ("scene", "background"):
+            if not (photos / cfg["slots"][slot][key]).is_file():
+                sys.exit(f"{slot}: missing {key} photo {photos / cfg['slots'][slot][key]}")
+    if args.size < 64 or args.size % 16:
+        sys.exit("--size must be at least 64 and a multiple of 16")
+    if args.best:
+        unpromoted = sorted({cfg["slots"][s]["kind"] for s in slots} - {k for k, v in cfg["best"].items() if v})
+        if unpromoted:
+            sys.exit(f"No promoted swap prompt for: {', '.join(unpromoted)}. Promote one with `pick --promote`.")
+    selected = read_json(SELECTED_PATH, {})
+    d = plan["defaults"]
+    portrait_cfg = plan["shots"]["portrait"]
+    portrait_prompt = portrait_cfg.get("best") or portrait_cfg["variants"][0]
+
+    gen = Generator(args.offload)
+    for pid in args.player:
+        player = get_player(plan, pid)
+        if player["pool"] == "golden" and not args.allow_golden:
+            sys.exit(f"{pid} is a golden player and must stay out of prompt tuning.")
+        if args.dry_run:
+            print(f"{pid}, seeds {args.seeds}: portrait ({args.portrait}), then")
+            for slot in slots:
+                spec = cfg["slots"][slot]
+                with Image.open(photos / spec["scene"]) as im:
+                    scale = min(args.size / max(im.size), 1)
+                    w, h = (max(16, round(v * scale / 16) * 16) for v in im.size)
+                chosen = [("best", cfg["best"][spec["kind"]])] if args.best else [
+                    (i, t) for i, t in enumerate(cfg["variants"][spec["kind"]])
+                    if args.variants is None or i in args.variants]
+                for i, t in chosen:
+                    if isinstance(t, dict) and t.get("background") is False:
+                        refs = f"image 1 {spec['scene']}  image 2 portrait"
+                    else:
+                        refs = f"image 1 {spec['scene']}  image 2 {spec['background']}  image 3 portrait"
+                    print(f"  {slot:15} {spec['kind']:8} {w}x{h}  v{i}  {refs}")
+            continue
+        for seed in args.seeds:
+            # 1. The persona portrait: generated fresh for this seed, or the one already picked.
+            if args.portrait == "selected":
+                entry = selected.get(pid, {}).get("portrait")
+                if not entry:
+                    sys.exit(f"{pid}: no picked portrait. Drop --portrait selected to generate one.")
+                portrait = HERE / entry["image"]
+            else:
+                portrait = make_image(gen, plan, args.round, player, "portrait", "best", portrait_prompt, seed,
+                                      [], d["width"], d["height"], d["steps"], d["guidance"])
+            identity = cached_ref(args.round, portrait, (args.identity_size, args.identity_size))
+
+            # 2. One swap per camera slot, using that portrait.
+            for slot in slots:
+                spec = cfg["slots"][slot]
+                box = (args.size, args.size)
+                scene = cached_ref(args.round, photos / spec["scene"], box)
+                background = cached_ref(args.round, photos / spec["background"], box)
+                with Image.open(scene) as im:
+                    w, h = (max(16, round(v / 16) * 16) for v in im.size)
+                if args.best:
+                    variants = [("best", cfg["best"][spec["kind"]])]
+                else:
+                    variants = list(enumerate(cfg["variants"][spec["kind"]]))
+                    if args.variants is not None:
+                        variants = [(i, t) for i, t in variants if i in args.variants]
+                for variant, template in variants:
+                    # A variant can be {"prompt": ..., "background": false} to leave out the empty
+                    # photo; its prompt then calls the portrait image 2 instead of image 3.
+                    use_background = not (isinstance(template, dict) and template.get("background") is False)
+                    refs = [scene, background, identity] if use_background else [scene, identity]
+                    make_image(gen, plan, args.round, player, slot, variant, template, seed,
+                               refs, w, h, d["steps"], d["guidance"])
+    if not args.dry_run:
+        print(f"Contact sheet: {build_sheet(args.round)}")
+
+
 # ---------- contact sheet ----------
 
 def build_sheet(round_name):
@@ -320,7 +428,12 @@ def build_sheet(round_name):
 
     parts = []
     for (pid, shot), recs in groups.items():
-        goal = html.escape(plan["shots"].get(shot, {}).get("goal", ""))
+        swap = swap_slots(plan).get(shot)
+        if swap:
+            goal = f"{swap['kind']} · camera {shot.replace('_pose', '').replace('_', ' ')}. {plan['swap']['goal']}"
+        else:
+            goal = plan["shots"].get(shot, {}).get("goal", "")
+        goal = html.escape(goal)
         refs = recs[-1]["refs"]
         ref_html = "".join(f'<figure class="ref"><img src="{src(p)}"><figcaption>reference</figcaption></figure>'
                            for p in refs)
@@ -386,7 +499,7 @@ def main():
     k = sub.add_parser("pick", help="choose an image as a player's reference for the next shot")
     k.add_argument("--round", required=True)
     k.add_argument("--player", required=True)
-    k.add_argument("--shot", required=True, choices=SHOT_ORDER)
+    k.add_argument("--shot", required=True, help=f"{', '.join(SHOT_ORDER)}, or a swap slot from plan.json")
     k.add_argument("--variant", required=True, type=lambda v: v if v == "best" else int(v))
     k.add_argument("--seed", required=True, type=int)
     k.add_argument("--promote", action="store_true", help="also save its prompt as the shot's best prompt")
@@ -405,6 +518,22 @@ def main():
     s = sub.add_parser("sheet", help="rebuild a round's contact sheet")
     s.add_argument("--round", required=True)
     s.set_defaults(func=cmd_sheet)
+
+    w = sub.add_parser("swap", help="portrait + person swap into each real cabinet photo slot")
+    w.add_argument("--round", required=True)
+    w.add_argument("--player", required=True, action="append", help="player ID (repeatable)")
+    w.add_argument("--seeds", type=int, nargs="+", default=[1], help="one portrait and one set of swaps per seed")
+    w.add_argument("--slot", action="append", help="limit to these slots from plan.json (repeatable)")
+    w.add_argument("--variants", type=int, nargs="+", help="run only these swap variant numbers")
+    w.add_argument("--best", action="store_true", help="use only the promoted swap prompts")
+    w.add_argument("--portrait", choices=["generate", "selected"], default="generate",
+                   help="generate a new portrait per seed (default), or reuse the player's picked one")
+    w.add_argument("--size", type=int, default=1024, help="long edge of the swapped photos (default 1024)")
+    w.add_argument("--identity-size", type=int, default=768, help="portrait reference size (default 768)")
+    w.add_argument("--offload", choices=["auto", "sequential", "model", "none"], default="auto")
+    w.add_argument("--dry-run", action="store_true", help="list what would be made without loading the model")
+    w.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
+    w.set_defaults(func=cmd_swap)
 
     e = sub.add_parser("edit", help="insert a fictional player into real cabinet photos")
     add_edit_arguments(e, backend="cuda")

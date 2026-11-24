@@ -85,5 +85,57 @@
         "photo of the person from the reference image, same face and hair, laughing and pointing at an arcade screen, viewed from the side and slightly below, waist-up, social gaming bar background"
       ]
     }
+  },
+  "swap": {
+    "goal": "Person swap in real cabinet photos. Image 1 is the photo with the real player, image 2 is the same camera position with nobody there, image 3 is the generated persona portrait. Only the player changes; every other pixel stays the same.",
+    "photos": "references/cabinet_photos",
+    "slots": {
+      "low_left": {
+        "kind": "neutral",
+        "scene": "with_person/neutral/low_left/IMG_0627.png",
+        "background": "no_person/low_left/IMG_0617.png"
+      },
+      "high_left": {
+        "kind": "neutral",
+        "scene": "with_person/neutral/high_left/IMG_0629.png",
+        "background": "no_person/high_left/IMG_0618.png"
+      },
+      "low_right": {
+        "kind": "neutral",
+        "scene": "with_person/neutral/low_right/IMG_0622.png",
+        "background": "no_person/low_right/IMG_0615.png"
+      },
+      "high_right": {
+        "kind": "neutral",
+        "scene": "with_person/neutral/high_right/IMG_0626.png",
+        "background": "no_person/high_right/IMG_0620.png"
+      },
+      "high_left_pose": {
+        "kind": "pose",
+        "scene": "with_person/pose/high_left/IMG_0631.png",
+        "background": "no_person/high_left/IMG_0618.png"
+      }
+    },
+    "best": {
+      "neutral": null,
+      "pose": null
+    },
+    "variants": {
+      "neutral": [
+        "Edit image 1, a real photo taken by a camera mounted inside an arcade ball-shooting cabinet. Replace the man in the black t-shirt standing behind the cabinet's front panel with the person from image 3, {person}. Give them the exact face, hair, skin tone and age of the person in image 3, with a natural body build, wearing a plain black t-shirt. Keep the man's exact position, size in the frame, upright neutral standing pose, arm and hand positions, head angle and gaze direction. Image 2 is a photo of the same spot with nobody in it; use it to fill in any background the new person does not cover. Everything else in image 1 stays exactly the same: camera angle, framing, wide-angle lens distortion, lane, front panel, cage, floor, arcade machines, room, ceiling lights, colours and lighting. Light the person with the same overhead fluorescent light as image 1, with matching shadows, noise and sharpness. Realistic, unretouched photo.",
+        "Person swap. In image 1, replace only the man in the black t-shirt with the person from image 3 ({person}), using image 3's face, hair and skin tone. Keep his pose, position, size and black t-shirt. Image 2 shows the empty background behind him. Leave every other pixel of image 1 unchanged.",
+        "Edit image 1, a real photo taken by a camera mounted high up inside an arcade ball-shooting cabinet. Replace the man in the black t-shirt standing behind the cabinet's front panel with the person from image 3, {person}. Give them the exact face, hair, skin tone and age of the person in image 3, with a natural body build, wearing a plain black t-shirt. Keep the man's position, size in the frame and upright neutral standing pose, with the same arm and hand positions. Their head is tilted slightly down and their eyes look down at the wooden lane just in front of their hands, so their gaze is lowered, well below the camera. Image 2 shows the same spot with nobody there. Keep the cabinet, lane, cage and room as in image 1, with the same overhead fluorescent lighting, shadows, noise and sharpness. Realistic, unretouched photo.",
+        "Edit image 1, a real photo taken by a camera mounted high up inside an arcade ball-shooting cabinet. Replace the man in the black t-shirt standing behind the cabinet's front panel with the person from image 3, {person}. Give them the exact face, hair, skin tone and age of the person in image 3, with a natural body build, wearing a plain black t-shirt. Keep the man's position, size in the frame and upright neutral standing pose, with the same arm and hand positions. Their head stays level and turned very slightly to their left, and their eyes look off to their left toward the colourful arcade game screens beside them, glancing past the camera rather than into it, with the whole face clearly visible. Image 2 shows the same spot with nobody there. Keep the cabinet, lane, cage and room as in image 1, with the same overhead fluorescent lighting, shadows, noise and sharpness. Realistic, unretouched photo.",
+        "Edit image 1, a real photo taken by a camera mounted high up inside an arcade ball-shooting cabinet. Replace the man in the black t-shirt standing behind the cabinet's front panel with the person from image 3, {person}. Give them the exact face, hair, skin tone and age of the person in image 3, with a natural body build, wearing a plain black t-shirt. Keep the man's position, size in the frame and upright neutral standing pose, with the same arm and hand positions. Their head stays level and faces almost straight ahead, turned only a little to their left, and their eyes glance slightly to their left toward the arcade game screens, just past the camera rather than into it. The face is seen almost from the front, sharp and natural, with the same proportions and features as in image 3 and no distortion. Image 2 shows the same spot with nobody there. Keep the cabinet, lane, cage and room as in image 1, with the same overhead fluorescent lighting, shadows, noise and sharpness. Realistic, unretouched photo.",
+        {
+          "background": false,
+          "prompt": "Edit image 1, a real photo taken by a camera mounted high up inside an arcade ball-shooting cabinet. Replace only the man in the black t-shirt standing behind the cabinet's front panel with the person from image 2, {person}. Give them the exact face, hairstyle, hair colour, skin tone and age of the person in image 2, with a natural body build, wearing a plain black t-shirt. Keep the man's position, size in the frame and upright neutral standing pose, with the same arm and hand positions. Their head stays level and faces almost straight ahead, turned only a little to their left, and their eyes glance slightly to their left toward the arcade game screens, just past the camera rather than into it. The face is seen almost from the front, sharp and natural, with the same proportions and features as in image 2 and no distortion. Everything else in image 1 stays exactly the same: camera angle, framing and perspective, the lane, the front panel and its handle, the cage and every other object in the foreground, the floor, arcade machines, room, ceiling lights, colours and lighting. Light the person with the same overhead fluorescent light as image 1, with matching shadows, noise and sharpness. Realistic, unretouched photo."
+        }
+      ],
+      "pose": [
+        "Edit image 1, a real photo taken by a camera mounted inside an arcade ball-shooting cabinet. Replace the man in the black t-shirt standing behind the cabinet's front panel with the person from image 3, {person}. Give them the exact face, hair, skin tone and age of the person in image 3, with a natural body build, wearing a plain black t-shirt. Keep the man's exact position, size in the frame and shooting pose: the same arm, elbow, hand and finger positions, the same head angle and gaze direction. The basketball stays exactly where it is in image 1, held in the new person's hands. Image 2 is a photo of the same spot with nobody in it; use it to fill in any background the new person does not cover. Everything else in image 1 stays exactly the same: camera angle, framing, wide-angle lens distortion, lane, front panel, cage, floor, arcade machines, room, ceiling lights, colours and lighting. Light the person with the same overhead fluorescent light as image 1, with matching shadows, noise and sharpness. Realistic, unretouched photo.",
+        "Person swap. In image 1, replace only the man in the black t-shirt with the person from image 3 ({person}), using image 3's face, hair and skin tone. Keep his pose, position, size, black t-shirt and the basketball in his hands exactly as they are. Image 2 shows the empty background behind him. Leave every other pixel of image 1 unchanged."
+      ]
+    }
   }
 }

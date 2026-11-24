@@ -5,23 +5,49 @@ Finds the best prompt for each of the test plan's four shots, then generates the
 | File | What it is |
 |---|---|
 | `plan.json` | Players (fictional, with pool and skin-tone target) and the prompt variants per shot |
-| `iterate.py` | The pipeline: `run`, `pick`, `batch`, `sheet` |
+| `iterate.py` | The pipeline: `run`, `pick`, `batch`, `sheet`, `swap`, `edit` |
 | `flux_klein.py` | Model loading and one-off generation |
 | `runs/<round>/` | Images, `manifest.jsonl` log, and `index.html` contact sheet per round |
 | `selected/` | The images you picked as references, plus `selected.json` |
 
+## Real cabinet photos
+
+The 15 source PNGs are in `references/cabinet_photos/`, split by whether a player is in the shot, then by pose, then by camera position. Every position faces the player. Left and right are as seen from the hoop looking at the player.
+
+| Camera position | `no_person/` | `with_person/neutral/` | `with_person/pose/` (holding the ball) |
+|---|---|---|---|
+| `low_left/`: low, on the left side of the lane | 0617 | 0627 | 0633 |
+| `high_left/`: high, on the left side of the lane | 0618 | 0629, 0630 | 0631, 0632 |
+| `low_right/`: low, on the right side of the lane | 0615 | 0622 | 0634, 0635 |
+| `high_right/`: high, on the right side of the lane | 0620 | 0626 | 0636 |
+
+## Person swap round
+
+`swap` makes one complete set per player and seed: a newly generated **portrait** of the persona, then that persona swapped into five real photos, with the rest of each photo kept the same.
+
+| Slot | Kind | Image 1 (photo with the player) | Image 2 (same spot, empty) |
+|---|---|---|---|
+| `low_left` | neutral | 0627 | 0617 |
+| `high_left` | neutral | 0629 | 0618 |
+| `low_right` | neutral | 0622 | 0615 |
+| `high_right` | neutral | 0626 | 0620 |
+| `high_left_pose` | pose | 0631 | 0618 |
+
+Image 3 is always the portrait. The slots, the photos they use, and the prompt variants (two for `neutral`, two for `pose`) are in the `swap` section of `plan.json`.
+
+```powershell
+uv run iterate.py swap --round s1 --player P001 --dry-run
+uv run iterate.py swap --round s1 --player P001 --seeds 1 2
+```
+
+- Open `runs/s1/index.html` to compare. Pick and promote the best variant for a slot with `pick --round s1 --player P001 --shot high_left --variant 0 --seed 1 --promote`; that sets the best prompt for every slot of the same kind.
+- Once both kinds are promoted, `--best` runs only the promoted prompts.
+- `--portrait selected` reuses the player's picked portrait instead of generating a new one.
+- `--slot` and `--variants` limit a run. `--size 768` explores faster (576×768 instead of 768×1024).
+
 ## Edit real cabinet photos
 
-`edit_photos.py` passes each cabinet photo to FLUX.2 Klein as the first input and the fictional player's portrait as the second. The 15 source PNGs are in `references/cabinet_photos/`, split first by whether a player is in the shot, then by camera position. Every position faces the player. Left and right are as seen from the hoop looking at the player.
-
-| Camera position | `no_person/` (insert a player) | `with_person/` (replace the player) |
-|---|---|---|
-| `low_left/`: low, on the left side of the lane | 0617 | 0627, 0633 |
-| `high_left/`: high, on the left side of the lane | 0618 | 0629, 0630, 0631, 0632 |
-| `low_right/`: low, on the right side of the lane | 0615 | 0622, 0634, 0635 |
-| `high_right/`: high, on the right side of the lane | 0620 | 0626, 0636 |
-
-Point `--photos` at the top folder for everything, or at any subfolder (for example `with_person/high_left`) for just those photos. `cabinet_edits.json` labels them for insertion, replacement, or replacement while holding the ball. The edit instructions preserve the photographed angle and framing, and keep the placeholder's pose for replacement shots.
+`edit_photos.py` passes each cabinet photo to FLUX.2 Klein as the first input and the fictional player's portrait as the second. Point `--photos` at the top folder for everything, or at any subfolder (for example `with_person/pose/high_left`) for just those photos. `cabinet_edits.json` labels them for insertion, replacement, or replacement while holding the ball. The edit instructions preserve the photographed angle and framing, and keep the placeholder's pose for replacement shots.
 
 On the existing NVIDIA CUDA setup, use the `edit` command.
 
