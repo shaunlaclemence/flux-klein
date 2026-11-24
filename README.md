@@ -12,15 +12,16 @@ Finds the best prompt for each of the test plan's four shots, then generates the
 
 ## Edit real cabinet photos
 
-`edit_photos.py` passes each cabinet photo to FLUX.2 Klein as the first input and the fictional player's portrait as the second. The 15 source PNGs are in `references/cabinet_photos/`, split into one subfolder per camera angle:
+`edit_photos.py` passes each cabinet photo to FLUX.2 Klein as the first input and the fictional player's portrait as the second. The 15 source PNGs are in `references/cabinet_photos/`, split into one subfolder per camera position. Every position faces the player. Left and right are as seen from the hoop looking at the player.
 
-| Folder | Camera angle | Photos |
+| Folder | Camera position | Photos |
 |---|---|---|
-| `a_centre_facing_arcade/` | Low behind the lane, roughly centred, looking straight up the lane toward the arcade machines. Clear view. | 0615, 0617, 0622, 0627, 0631, 0633 |
-| `b_behind_frame_facing_arcade/` | Same direction, but the camera sits behind part of the cabinet (the clear "COMBO" panel and black frame, or the orange neighbouring cabinet in 0630), which crosses the foreground. | 0618, 0629, 0630, 0632 |
-| `c_left_cage_facing_storage/` | From the left side of the lane with the cage mesh along the left edge, turned toward the storage area (wooden frames and pallets). 0635 is a close-up with the lane out of shot. | 0620, 0626, 0634, 0635, 0636 |
+| `low_left/` | Low, on the left side of the lane | 0617, 0627, 0631, 0633 |
+| `high_left/` | High, on the left side of the lane | 0618, 0629, 0630, 0632 |
+| `low_right/` | Low, on the right side of the lane | 0615, 0622, 0626, 0634, 0635 |
+| `high_right/` | High, on the right side of the lane | 0620, 0636 |
 
-Point `--photos` at the top folder for everything, or at one angle folder for just that angle. `cabinet_edits.json` labels them for insertion, replacement, or replacement while holding the ball. The edit instructions preserve the photographed angle and framing, and keep the placeholder's pose for replacement shots.
+Point `--photos` at the top folder for everything, or at one position folder for just that position. `cabinet_edits.json` labels them for insertion, replacement, or replacement while holding the ball. The edit instructions preserve the photographed angle and framing, and keep the placeholder's pose for replacement shots.
 
 On the existing NVIDIA CUDA setup, use the `edit` command.
 
