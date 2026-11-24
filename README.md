@@ -12,13 +12,13 @@ Finds the best prompt for each of the test plan's four shots, then generates the
 
 ## Edit real cabinet photos
 
-`edit_photos.py` passes each cabinet photo to FLUX.2 Klein as the first input and the fictional player's portrait as the second. `cabinet_edits.json` labels the 15 photos for insertion, replacement, or replacement while holding the ball. The edit instructions preserve the photographed angle and framing, and keep the placeholder's pose for replacement shots.
+`edit_photos.py` passes each cabinet photo to FLUX.2 Klein as the first input and the fictional player's portrait as the second. The 15 source PNGs are in `references/cabinet_photos/`. `cabinet_edits.json` labels them for insertion, replacement, or replacement while holding the ball. The edit instructions preserve the photographed angle and framing, and keep the placeholder's pose for replacement shots.
 
 On the existing NVIDIA CUDA setup, use the `edit` command.
 
 ```sh
 uv run iterate.py edit \
-  --photos /path/to/cabinet-photos-png \
+  --photos references/cabinet_photos \
   --output /path/to/klein-edits \
   --only IMG_0618.png IMG_0634.png
 ```
@@ -30,7 +30,7 @@ uv venv --python 3.13
 uv pip install 'mflux==0.24.0'
 .venv/bin/hf download mflux-community/flux2-klein-4b-mflux-q4 --local-dir /path/to/klein-model
 .venv/bin/python edit_photos.py \
-  --photos /path/to/cabinet-photos-png \
+  --photos references/cabinet_photos \
   --model-path /path/to/klein-model \
   --output /path/to/klein-edits \
   --only IMG_0618.png IMG_0634.png
