@@ -12,16 +12,16 @@ Finds the best prompt for each of the test plan's four shots, then generates the
 
 ## Edit real cabinet photos
 
-`edit_photos.py` passes each cabinet photo to FLUX.2 Klein as the first input and the fictional player's portrait as the second. The 15 source PNGs are in `references/cabinet_photos/`, split into one subfolder per camera position. Every position faces the player. Left and right are as seen from the hoop looking at the player.
+`edit_photos.py` passes each cabinet photo to FLUX.2 Klein as the first input and the fictional player's portrait as the second. The 15 source PNGs are in `references/cabinet_photos/`, split first by whether a player is in the shot, then by camera position. Every position faces the player. Left and right are as seen from the hoop looking at the player.
 
-| Folder | Camera position | Photos |
+| Camera position | `no_person/` (insert a player) | `with_person/` (replace the player) |
 |---|---|---|
-| `low_left/` | Low, on the left side of the lane | 0617, 0627, 0631, 0633 |
-| `high_left/` | High, on the left side of the lane | 0618, 0629, 0630, 0632 |
-| `low_right/` | Low, on the right side of the lane | 0615, 0622, 0626, 0634, 0635 |
-| `high_right/` | High, on the right side of the lane | 0620, 0636 |
+| `low_left/`: low, on the left side of the lane | 0617 | 0627, 0633 |
+| `high_left/`: high, on the left side of the lane | 0618 | 0629, 0630, 0631, 0632 |
+| `low_right/`: low, on the right side of the lane | 0615 | 0622, 0634, 0635 |
+| `high_right/`: high, on the right side of the lane | 0620 | 0626, 0636 |
 
-Point `--photos` at the top folder for everything, or at one position folder for just that position. `cabinet_edits.json` labels them for insertion, replacement, or replacement while holding the ball. The edit instructions preserve the photographed angle and framing, and keep the placeholder's pose for replacement shots.
+Point `--photos` at the top folder for everything, or at any subfolder (for example `with_person/high_left`) for just those photos. `cabinet_edits.json` labels them for insertion, replacement, or replacement while holding the ball. The edit instructions preserve the photographed angle and framing, and keep the placeholder's pose for replacement shots.
 
 On the existing NVIDIA CUDA setup, use the `edit` command.
 
