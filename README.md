@@ -10,6 +10,34 @@ Finds the best prompt for each of the test plan's four shots, then generates the
 | `runs/<round>/` | Images, `manifest.jsonl` log, and `index.html` contact sheet per round |
 | `selected/` | The images you picked as references, plus `selected.json` |
 
+## Edit real cabinet photos
+
+`edit_photos.py` passes each cabinet photo to FLUX.2 Klein as the first input and the fictional player's portrait as the second. `cabinet_edits.json` labels the 15 photos for insertion, replacement, or replacement while holding the ball. The edit instructions preserve the photographed angle and framing, and keep the placeholder's pose for replacement shots.
+
+On the existing NVIDIA CUDA setup, use the `edit` command.
+
+```sh
+uv run iterate.py edit \
+  --photos /path/to/cabinet-photos-png \
+  --output /path/to/klein-edits \
+  --only IMG_0618.png IMG_0634.png
+```
+
+On Apple Silicon, use MFLUX.
+
+```sh
+uv venv --python 3.13
+uv pip install 'mflux==0.24.0'
+.venv/bin/hf download mflux-community/flux2-klein-4b-mflux-q4 --local-dir /path/to/klein-model
+.venv/bin/python edit_photos.py \
+  --photos /path/to/cabinet-photos-png \
+  --model-path /path/to/klein-model \
+  --output /path/to/klein-edits \
+  --only IMG_0618.png IMG_0634.png
+```
+
+Omit `--only` to process all 15 photos. Add `--dry-run` to validate the inputs and see the edit plan without loading a model. The default identity is `selected/P001/portrait.png`. Use `--identity` to switch players and use a new output directory for a different identity, seed, or size. Rerunning in the same directory resumes by skipping existing PNGs. The source PNGs stay at full resolution and the edited files default to a 1024-pixel long edge.
+
 ## The loop
 
 Shots build on each other: **portrait → gameplay → dim → alt**. For each shot:

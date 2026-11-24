@@ -355,6 +355,8 @@ details{{margin-top:4px}}
 # ---------- CLI ----------
 
 def main():
+    from edit_photos import add_edit_arguments
+
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -403,6 +405,9 @@ def main():
     s = sub.add_parser("sheet", help="rebuild a round's contact sheet")
     s.add_argument("--round", required=True)
     s.set_defaults(func=cmd_sheet)
+
+    e = sub.add_parser("edit", help="insert a fictional player into real cabinet photos")
+    add_edit_arguments(e, backend="cuda")
 
     args = p.parse_args()
     if getattr(args, "shot", None) and isinstance(args.shot, list):
