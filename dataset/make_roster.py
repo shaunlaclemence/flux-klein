@@ -1,0 +1,642 @@
+"""Build the 60-person synthetic roster workbook for the EME AI testing track (doc section 5.2)."""
+import random
+import sys
+from collections import Counter
+
+from openpyxl import Workbook
+from openpyxl.comments import Comment
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
+
+OUT = sys.argv[1]
+SEED = 20261126
+
+# ---------------------------------------------------------------- vocab
+MONK = {  # band -> skin wording (Appendix A wording, refined per band)
+    1: "very pale skin", 2: "very pale skin with a warm undertone", 3: "light skin", 4: "light skin with a warm undertone",
+    5: "medium olive skin", 6: "medium tan skin", 7: "light brown skin", 8: "brown skin",
+    9: "deep brown skin", 10: "very deep brown skin",
+}
+HEIGHTS = ["Short adult", "Average", "Tall", "Seated"]
+HEIGHT_PLACEMENT = {
+    "Child": "their face sits in the lower half of the frame (child)",
+    "Short adult": "their eyes sit just below the middle of the frame (short adult)",
+    "Average": "their eyes sit in the upper third of the frame (average adult)",
+    "Tall": "the top of their head is just below the top edge of the frame (tall adult)",
+    "Seated": "they are seated with their eyes in the lower third of the frame",
+}
+AGES = ["18-29", "30-44", "45-59", "60+"]
+AGE_PHRASE = {"Child 8-12": "8-12 year old", "18-29": "18-29 year old", "30-44": "30-44 year old",
+              "45-59": "45-59 year old", "60+": "60-75 year old"}
+ACC = [  # label, code, still change (prompt B)
+    ("Clear glasses", "ACC-GLASSES", "add clear rectangular glasses"),
+    ("Tinted glasses", "ACC-TINTED", "add glasses with dark tinted lenses"),
+    ("Face tattoo", "ACC-TATTOO", "add a small star tattoo under the left eye"),
+    ("Piercings", "ACC-PIERCING", "add a small nose ring and an eyebrow piercing"),
+    ("Full beard", "ACC-BEARD", "add a full, thick beard"),
+]
+HEAD = [
+    ("Cap forwards", "HEAD-CAPFWD", "add a plain black baseball cap worn forwards"),
+    ("Cap backwards", "HEAD-CAPBACK", "add a plain black baseball cap worn backwards"),
+    ("Beanie", "HEAD-BEANIE", "add a grey knitted beanie"),
+    ("Hijab", "HEAD-HIJAB", "add a navy hijab"),
+    ("Turban", "HEAD-TURBAN", "add a dark blue turban"),
+    ("Headphones", "HEAD-HEADPHONES", "add black over-ear headphones"),
+]
+EXP = [  # label, code, still change (prompt B), video wording (prompt D)
+    ("Neutral", "EXP-NEUTRAL", "give them a neutral, focused expression", "neutral, focused expression"),
+    ("Laughing", "EXP-LAUGH", "make them laugh with the mouth open", "they smile, then laugh loudly with their mouth open"),
+    ("Shouting / celebrating", "EXP-CELEBRATE", "make them shout in celebration with both fists raised",
+     "they shout and raise both fists in celebration"),
+    ("Concentrating", "EXP-CONCENTRATE", "make them concentrate hard with the tongue slightly out",
+     "they concentrate with their tongue out"),
+    ("Frustrated", "EXP-FRUSTRATED", "make them frown in frustration", "they concentrate, then frown in frustration"),
+    ("Eyes closed", "EXP-EYESCLOSED", "close their eyes", "they blink and close their eyes briefly"),
+]
+ACC_L = [a[0] for a in ACC]
+HEAD_L = [h[0] for h in HEAD]
+EXP_L = [e[0] for e in EXP]
+
+# heritage options per Monk band: (general, hijab-plausible, turban-plausible)
+HERITAGE = {
+    1: (["Irish", "Scandinavian", "Scottish", "Dutch"], [], []),
+    2: (["English", "German", "Polish", "Russian", "Bosnian"], ["Bosnian"], []),
+    3: (["Italian", "Spanish", "Korean", "Japanese", "Turkish", "Lebanese"], ["Turkish", "Lebanese"], ["Afghan"]),
+    4: (["Chinese", "Greek", "Mexican", "Iranian", "Armenian"], ["Iranian", "Syrian"], ["Punjabi Sikh"]),
+    5: (["Filipino", "Vietnamese", "Mexican American", "Egyptian", "Moroccan"], ["Egyptian", "Malaysian"], ["Punjabi Sikh"]),
+    6: (["Pakistani", "Puerto Rican", "Native American", "mixed Black and white", "Thai"], ["Pakistani", "Indonesian"], ["Punjabi Sikh"]),
+    7: (["Indian", "Mexican", "Afro-Latino", "Samoan", "Bangladeshi"], ["Bangladeshi"], ["Indian Sikh"]),
+    8: (["African American", "Sri Lankan", "Dominican", "Ethiopian", "Eritrean"], ["Somali", "Sudanese"], ["Sudanese"]),
+    9: (["Nigerian", "Kenyan", "Haitian", "African American", "Tamil"], ["Somali"], ["Hausa Nigerian"]),
+    10: (["Senegalese", "South Sudanese", "Ghanaian", "African American"], ["Senegalese"], ["South Sudanese"]),
+}
+
+TOPS = ["plain {c} crew-neck T-shirt", "{c} pullover hoodie", "{c} zip-up hoodie", "{c} crew-neck sweatshirt",
+        "{c} polo shirt", "{c} henley shirt", "{c} flannel shirt open over a white T-shirt",
+        "light-wash denim jacket over a {c} T-shirt", "{c} V-neck T-shirt", "{c} raglan baseball T-shirt"]
+COLOURS = ["navy", "black", "white", "heather grey", "forest green", "maroon", "mustard yellow", "royal blue",
+           "olive", "burnt orange", "light blue", "charcoal", "red", "teal", "lavender", "tan"]
+
+
+def hair_for(rng, gender, age, band):
+    child, old = age == "Child 8-12", age == "60+"
+    if band >= 9:
+        tex = ["coily", "tightly curled"]
+    elif band >= 7:
+        tex = ["straight", "wavy", "curly", "coily"]
+    elif band >= 3:
+        tex = ["straight", "wavy", "curly"]
+    else:
+        tex = ["straight", "wavy", "curly"]
+    t = rng.choice(tex)
+    if old:
+        col = rng.choice(["grey", "white", "salt-and-pepper"])
+    elif band <= 2:
+        col = rng.choice(["blonde", "light brown", "red", "dark brown", "dirty blonde"])
+    elif band <= 4:
+        col = rng.choice(["dark brown", "black", "light brown", "chestnut brown"])
+    else:
+        col = rng.choice(["black", "dark brown", "black"])
+    if gender == "Male":
+        if t in ("coily", "tightly curled"):
+            opts = [f"short {t} {col} hair with a fade", f"short {col} twists", f"{col} locs tied back",
+                    f"a medium {col} afro", f"close-cropped {t} {col} hair"]
+        else:
+            opts = [f"buzz-cut {col} hair", f"short {t} {col} hair", f"short {t} {col} hair swept back",
+                    f"medium-length {t} {col} hair", f"shoulder-length {t} {col} hair", f"{t} {col} hair in a man bun"]
+        if old or age == "45-59":
+            opts.append(f"a shaved head" if rng.random() < 0.5 else f"thinning {col} hair")
+        if child:
+            opts = [o for o in opts if "bun" not in o and "shaved" not in o and "thinning" not in o]
+        return rng.choice(opts) + ", clean-shaven" if not child else rng.choice(opts)
+    if t in ("coily", "tightly curled"):
+        opts = [f"a voluminous {col} afro", f"long {col} box braids", f"shoulder-length {col} locs",
+                f"short natural {col} coils", f"{col} cornrows", f"{t} {col} hair in a puff"]
+    else:
+        opts = [f"a {col} pixie cut", f"a chin-length {t} {col} bob", f"shoulder-length {t} {col} hair",
+                f"long {t} {col} hair", f"long {t} {col} hair in a ponytail", f"{t} {col} hair in a high bun"]
+    if child:
+        opts = [o for o in opts if "pixie" not in o] + [f"{t} {col} hair in two braids"]
+    return rng.choice(opts)
+
+
+# ---------------------------------------------------------------- allocation
+def allocate(pool, per_band, start_id, rng):
+    people = []
+    for band in range(1, 11):
+        if per_band == 4:  # dev: all 4 heights in every band
+            hs = list(HEIGHTS)
+        else:  # golden: 2 heights per band, pairs (0,1) (2,3) (4,0) (1,2) (3,4) repeat
+            pairs = [(0, 1), (2, 3), (0, 2), (1, 3), (0, 3), (1, 2), (0, 1), (2, 3), (1, 3), (0, 2)]  # 5 of each
+            hs = [HEIGHTS[k] for k in pairs[band - 1]]
+        for h in hs:
+            people.append({"pool": pool, "band": band, "height": h})
+    # gender: children alternate F/M across bands; in each band the rest balance to half and half
+    child_toggle = 0
+    for band in range(1, 11):
+        grp = [p for p in people if p["band"] == band]
+        g = ["Female", "Male"] * (len(grp) // 2)
+        kids = [p for p in grp if p["height"] == "Child"]
+        for k in kids:
+            k["gender"] = "Female" if child_toggle % 2 == 0 else "Male"
+            g.remove(k["gender"])
+            child_toggle += 1
+        rng.shuffle(g)
+        for p in grp:
+            if "gender" not in p:
+                p["gender"] = g.pop()
+    # age: adults rotate through the four adult bands
+    adults = [p for p in people if p["height"] != "Child"]
+    rng.shuffle(adults)
+    for i, p in enumerate(sorted(adults, key=lambda p: (p["gender"], p["band"]))):
+        p["age"] = AGES[i % 4]
+    for p in people:
+        if p["height"] == "Child":
+            p["age"] = "Child 8-12"
+    for i, p in enumerate(people):
+        p["id"] = f"P{start_id + i:04d}"
+    return people
+
+
+def quota(labels, n, order):
+    base, extra = divmod(n, len(labels))
+    q = {l: base for l in labels}
+    for l in order[:extra]:
+        q[l] += 1
+    return q
+
+
+def assign(people, labels, q, allowed, key, rng):
+    """Random greedy with restarts: hard limits from `allowed`, exact quotas, spread over Monk groups."""
+    for _ in range(5000):
+        left = dict(q)
+        used = Counter()
+        order = sorted(people, key=lambda p: (len([l for l in labels if allowed(p, l)]), rng.random()))
+        ok = True
+        for p in order:
+            opts = [l for l in labels if left[l] > 0 and allowed(p, l)]
+            if not opts:
+                ok = False
+                break
+            grp = (p["band"] - 1) // 2
+            opts.sort(key=lambda l: (used[(l, grp)], -left[l], rng.random()))
+            p[key] = opts[0]
+            left[opts[0]] -= 1
+            used[(opts[0], grp)] += 1
+        if ok:
+            return
+    raise SystemExit(f"could not assign {key}")
+
+
+def acc_ok(p, a):
+    if p["age"] == "Child 8-12":
+        return a in ("Clear glasses", "Tinted glasses")
+    if a == "Full beard":
+        return p["gender"] == "Male"
+    return True
+
+
+def head_ok(p, h):
+    if h == "Hijab":
+        return p["gender"] == "Female" and p["age"] != "Child 8-12" and p["band"] >= 2
+    if h == "Turban":
+        return p["gender"] == "Male" and p["age"] != "Child 8-12" and p["band"] >= 3
+    return True
+
+
+rng = random.Random(SEED)
+dev = allocate("Dev", 4, 1, rng)
+gold = allocate("Golden", 2, 41, rng)
+for people, n in ((dev, 40), (gold, 20)):
+    assign(people, ACC_L, quota(ACC_L, n, ACC_L), acc_ok, "acc", rng)
+    hq = quota(HEAD_L, n, ["Cap forwards", "Headphones", "Cap backwards", "Beanie", "Hijab", "Turban"])
+    assign(people, HEAD_L, hq, head_ok, "head", rng)
+    # expressions: 2n slots filled round-robin; person i takes slots i and i+n (always different)
+    slots = [EXP_L[i % 6] for i in range(2 * n)]
+    order = list(range(n))
+    rng.shuffle(order)
+    for slot_i, pi in enumerate(order):
+        people[pi]["exp1"], people[pi]["exp2"] = slots[slot_i], slots[slot_i + n]
+    # heritage, hair, top
+    used_tops = set()
+    for p in people:
+        gen, hij, tur = HERITAGE[p["band"]]
+        pick = hij if p["head"] == "Hijab" and hij else tur if p["head"] == "Turban" and tur else gen
+        p["heritage"] = rng.choice(pick)
+        p["hair"] = hair_for(rng, p["gender"], p["age"], p["band"])
+        while True:
+            top = rng.choice(TOPS).format(c=rng.choice(COLOURS))
+            top = ("an " if top[0] in "aeiou" else "a ") + top
+            clash = "white T-shirt" in top and top.split(" over ")[0].startswith(("a white", "an white"))
+            if top not in used_tops and not clash:
+                used_tops.add(top)
+                p["top"] = top
+                break
+
+ALL = dev + gold
+
+# ---------------------------------------------------------------- python-side checks (also re-checked by formulas)
+for people, n, mins in ((dev, 40, None), (gold, 20, {"h": 4, "a": 2, "hd": 2, "e": 3})):
+    assert len(people) == n
+    assert all(c == n // 10 for c in Counter(p["band"] for p in people).values())
+    if mins:
+        assert min(Counter(p["height"] for p in people).values()) >= mins["h"]
+        assert min(Counter(p["acc"] for p in people).values()) >= mins["a"]
+        assert min(Counter(p["head"] for p in people).values()) >= mins["hd"]
+        ec = Counter([p["exp1"] for p in people] + [p["exp2"] for p in people])
+        assert len(ec) == 6 and min(ec.values()) >= mins["e"]
+    assert all(p["exp1"] != p["exp2"] for p in people)
+assert len({p["id"] for p in ALL}) == 60
+
+# ---------------------------------------------------------------- workbook
+F = "Arial"
+HDR_FILL = PatternFill("solid", start_color="1F3864")
+HDR_FONT = Font(name=F, bold=True, color="FFFFFF", size=10)
+INPUT = Font(name=F, color="0000FF", size=10)
+CALC = Font(name=F, color="000000", size=10)
+FILL_ME = PatternFill("solid", start_color="FFFF00")
+DEV_FILL = PatternFill("solid", start_color="EAF1FB")
+GOLD_FILL = PatternFill("solid", start_color="FFF4D6")
+THIN = Side(style="thin", color="BFBFBF")
+BOX = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+WRAP = Alignment(wrap_text=True, vertical="top")
+TOP = Alignment(vertical="top")
+
+wb = Workbook()
+readme = wb.active
+readme.title = "README"
+roster = wb.create_sheet("Roster")
+labels = wb.create_sheet("Label sheet")
+cov = wb.create_sheet("Coverage")
+codes = wb.create_sheet("Codes")
+
+
+def header(ws, row, names, widths):
+    for i, (n, w) in enumerate(zip(names, widths), 1):
+        c = ws.cell(row=row, column=i, value=n)
+        c.font, c.fill, c.alignment, c.border = HDR_FONT, HDR_FILL, Alignment(wrap_text=True, vertical="center"), BOX
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.row_dimensions[row].height = 30
+
+
+# ---- Codes
+codes["A1"] = "Lookup tables used by the Roster and Label sheet formulas. Edit wording here, not in the formulas."
+codes["A1"].font = Font(name=F, italic=True, size=10)
+header(codes, 3, ["Label", "Group", "Code", "Still prompt change (prompt B)", "Video wording (prompt D)"], [24, 12, 18, 58, 52])
+r = 4
+code_rows = []
+for lab, code, still in ACC:
+    code_rows.append((lab, "Accessory", code, still, ""))
+for lab, code, still in HEAD:
+    code_rows.append((lab, "Headgear", code, still, ""))
+for lab, code, still, vid in EXP:
+    code_rows.append((lab, "Expression", code, still, vid))
+code_rows.append(("Baseline", "Baseline", "BASE", "", "neutral, focused expression"))
+for row in code_rows:
+    for j, v in enumerate(row, 1):
+        c = codes.cell(row=r, column=j, value=v)
+        c.font, c.border, c.alignment = INPUT, BOX, TOP
+    r += 1
+CODE_LAST = r - 1
+CODE_RNG = lambda col: f"Codes!${col}$4:${col}${CODE_LAST}"
+
+r += 1
+codes.cell(row=r, column=1, value="Monk band").font = HDR_FONT
+codes.cell(row=r, column=2, value="Skin wording").font = HDR_FONT
+for j in (1, 2):
+    codes.cell(row=r, column=j).fill = HDR_FILL
+MONK_HDR = r
+for b in range(1, 11):
+    r += 1
+    codes.cell(row=r, column=1, value=b).font = INPUT
+    codes.cell(row=r, column=2, value=MONK[b]).font = INPUT
+MONK_RNG = (f"Codes!$A${MONK_HDR + 1}:$A${r}", f"Codes!$B${MONK_HDR + 1}:$B${r}")
+codes.cell(row=MONK_HDR + 1, column=2).comment = Comment(
+    "Doc Appendix A: bands 1-2 very pale, 3-4 light, 5-6 medium or olive, 7-8 brown, 9-10 deep brown. "
+    "Split into one wording per band here; models don't follow Monk numbers.", "Claude")
+
+r += 2
+for j, n in enumerate(["Height band", "Placement (prompt C)"], 1):
+    c = codes.cell(row=r, column=j, value=n)
+    c.font, c.fill = HDR_FONT, HDR_FILL
+H_HDR = r
+for h in HEIGHTS:
+    r += 1
+    codes.cell(row=r, column=1, value=h).font = INPUT
+    codes.cell(row=r, column=2, value=HEIGHT_PLACEMENT[h]).font = INPUT
+H_RNG = (f"Codes!$A${H_HDR + 1}:$A${r}", f"Codes!$B${H_HDR + 1}:$B${r}")
+codes.cell(row=H_HDR + 1, column=2).comment = Comment(
+    "Assumption: the doc gives no wording for 'short adult'; this sits just below average.", "Claude")
+
+r += 2
+for j, n in enumerate(["Age band", "Prompt phrase"], 1):
+    c = codes.cell(row=r, column=j, value=n)
+    c.font, c.fill = HDR_FONT, HDR_FILL
+A_HDR = r
+for a in AGES:
+    r += 1
+    codes.cell(row=r, column=1, value=a).font = INPUT
+    codes.cell(row=r, column=2, value=AGE_PHRASE[a]).font = INPUT
+A_RNG = (f"Codes!$A${A_HDR + 1}:$A${r}", f"Codes!$B${A_HDR + 1}:$B${r}")
+
+r += 2
+lists = {"Gender": ["Female", "Male"], "Pool": ["Dev", "Golden"]}
+LIST_RNG = {}
+for name, vals in lists.items():
+    c = codes.cell(row=r, column=1, value=name)
+    c.font, c.fill = HDR_FONT, HDR_FILL
+    for k, v in enumerate(vals):
+        codes.cell(row=r + 1 + k, column=1, value=v).font = INPUT
+    LIST_RNG[name] = f"Codes!$A${r + 1}:$A${r + len(vals)}"
+    r += len(vals) + 2
+
+# ---- Roster
+RH = 3  # header row
+roster["A1"] = "60 synthetic people, section 5.2. Blue = input (edit freely), black = formula. One row per person."
+roster["A1"].font = Font(name=F, italic=True, size=10)
+cols = ["Person ID", "Pool", "Golden version", "Monk band", "Skin wording", "Gender", "Age band", "Heritage (prompt)",
+        "Hair", "Top", "Height band", "Accessory", "Headgear", "Expression 1", "Expression 2", "Camera", "Take",
+        "Prompt A (base person)"]
+widths = [10, 8, 9, 7, 26, 8, 11, 20, 40, 40, 12, 14, 15, 20, 20, 8, 6, 90]
+header(roster, RH, cols, widths)
+first = RH + 1
+for i, p in enumerate(ALL):
+    rr = first + i
+    vals = [p["id"], p["pool"], "v1" if p["pool"] == "Golden" else "-", p["band"], None, p["gender"], p["age"],
+            p["heritage"], p["hair"], p["top"], p["height"], p["acc"], p["head"], p["exp1"], p["exp2"], "PF1", "T01", None]
+    for j, v in enumerate(vals, 1):
+        c = roster.cell(row=rr, column=j, value=v)
+        c.font, c.border, c.alignment = INPUT, BOX, TOP
+        c.fill = GOLD_FILL if p["pool"] == "Golden" else DEV_FILL
+    roster.cell(row=rr, column=5, value=f'=IFERROR(INDEX({MONK_RNG[1]},MATCH(D{rr},{MONK_RNG[0]},0)),"?")').font = CALC
+    gw = f'IF(G{rr}="Child 8-12",IF(F{rr}="Female","girl","boy"),IF(F{rr}="Female","woman","man"))'
+    age = f'INDEX({A_RNG[1]},MATCH(G{rr},{A_RNG[0]},0))'
+    prompt = (f'=IFERROR("Photorealistic waist-up photo of a fictional "&{age}&" "&H{rr}&" "&{gw}&" with "&E{rr}&", "'
+              f'&I{rr}&", wearing "&J{rr}&". Neutral expression, looking straight at the camera. Even, soft lighting, '
+              f'plain light grey background. This is a fictional person: no resemblance to any real or famous person. '
+              f'No text. 16:9.","Check age band")')
+    c = roster.cell(row=rr, column=18, value=prompt)
+    c.font, c.alignment = CALC, WRAP
+    roster.cell(row=rr, column=5).alignment = TOP
+    roster.row_dimensions[rr].height = 42
+last = first + len(ALL) - 1
+roster.freeze_panes = roster.cell(row=first, column=2)
+roster.auto_filter.ref = f"A{RH}:R{last}"
+roster.cell(row=RH, column=16).comment = Comment(
+    "Doc 2.3: PF + player position. PF1 is a placeholder: set each person's player-facing camera once TKM confirms positions.", "Claude")
+roster.cell(row=RH, column=8).comment = Comment(
+    "Prompt aid so the generator gets a specific, plausible face for the Monk band. Hijab and turban wearers were "
+    "matched to heritages where those are commonly worn. Edit freely.", "Claude")
+roster.cell(row=RH, column=9).comment = Comment(
+    "Adult men are clean-shaven at baseline, since a full beard is one of the accessory variants.", "Claude")
+
+
+def dv(ws, formula, ref):
+    v = DataValidation(type="list", formula1=formula, allow_blank=True)
+    v.error, v.errorTitle = "Pick a value from the list (see Codes sheet).", "Not in list"
+    ws.add_data_validation(v)
+    v.add(ref)
+
+
+dv(roster, LIST_RNG["Pool"], f"B{first}:B{last}")
+dv(roster, '"1,2,3,4,5,6,7,8,9,10"', f"D{first}:D{last}")
+dv(roster, LIST_RNG["Gender"], f"F{first}:F{last}")
+dv(roster, A_RNG[0], f"G{first}:G{last}")
+dv(roster, H_RNG[0], f"K{first}:K{last}")
+acc_first = 4
+dv(roster, f"Codes!$A${acc_first}:$A${acc_first + 4}", f"L{first}:L{last}")
+dv(roster, f"Codes!$A${acc_first + 5}:$A${acc_first + 10}", f"M{first}:M{last}")
+dv(roster, f"Codes!$A${acc_first + 11}:$A${acc_first + 16}", f"N{first}:O{last}")
+
+# ---- Label sheet: 5 images per person
+LH = 3
+labels["A1"] = ("One row per generated image (300). Blue/black columns come from the Roster. Yellow columns are for the "
+                "two labellers and the final answer.")
+labels["A1"].font = Font(name=F, italic=True, size=10)
+lcols = ["File name", "Person ID", "Pool", "Golden version", "Image", "Variant code", "Monk target", "Height band",
+         "Gender", "Age band", "Accessory", "Headgear", "Expression", "Generation prompt (still)", "Placement (prompt C)",
+         "Video expression (prompt D)", "Expected outcome", "Labeller 1 Monk", "Labeller 2 Monk", "Labellers agree",
+         "Final Monk", "Drift (final - target)", "Notes"]
+lw = [34, 10, 8, 9, 12, 17, 8, 12, 8, 10, 14, 15, 20, 70, 44, 40, 22, 9, 9, 9, 8, 9, 24]
+header(labels, LH, lcols, lw)
+lr = LH + 1
+L_CODE = lambda cell: f'INDEX({CODE_RNG("C")},MATCH({cell},{CODE_RNG("A")},0))'
+L_STILL = lambda cell: f'INDEX({CODE_RNG("D")},MATCH({cell},{CODE_RNG("A")},0))'
+L_VID = lambda cell: f'INDEX({CODE_RNG("E")},MATCH({cell},{CODE_RNG("A")},0))'
+PB = ('"The same person as in the reference image. Keep the face, skin tone, hair, body and clothing exactly the same. '
+      'Change only one thing: "&{x}&". Same pose, lighting and background."')
+for i, p in enumerate(ALL):
+    rr = first + i
+    for img in ["Baseline", "Accessory", "Headgear", "Expression 1", "Expression 2"]:
+        R = lambda col: f"Roster!{col}{rr}"
+        if img == "Baseline":
+            variant, acc, head, exp = '"BASE"', '"None"', '"None"', '"Neutral"'
+            still = f"={R('R')}"
+            vid = f'={L_VID(chr(34) + "Baseline" + chr(34))}'
+        elif img == "Accessory":
+            variant, acc, head, exp = L_CODE(R("L")), R("L"), '"None"', '"Neutral"'
+            still = "=" + PB.format(x=L_STILL(R("L")))
+            vid = f'={L_VID(chr(34) + "Baseline" + chr(34))}'
+        elif img == "Headgear":
+            variant, acc, head, exp = L_CODE(R("M")), '"None"', R("M"), '"Neutral"'
+            still = "=" + PB.format(x=L_STILL(R("M")))
+            vid = f'={L_VID(chr(34) + "Baseline" + chr(34))}'
+        else:
+            col = "N" if img.endswith("1") else "O"
+            variant, acc, head, exp = L_CODE(R(col)), '"None"', '"None"', R(col)
+            still = "=" + PB.format(x=L_STILL(R(col)))
+            vid = f"={L_VID(R(col))}"
+        row = [
+            f'=IFERROR({R("A")}&"_"&{R("P")}&"_"&F{lr}&"_SYN_"&{R("Q")},"Check codes")',
+            f"={R('A')}", f"={R('B')}", f"={R('C')}", img, f'=IFERROR({variant},"?")', f"={R('D')}", f"={R('K')}",
+            f"={R('F')}", f"={R('G')}", f"={acc}", f"={head}", f"={exp}", still,
+            f'=IFERROR(INDEX({H_RNG[1]},MATCH(H{lr},{H_RNG[0]},0)),"?")', vid, None, None, None,
+            f'=IF(OR(R{lr}="",S{lr}=""),"",IF(R{lr}=S{lr},"Yes","No - third rater"))', None,
+            f'=IF(U{lr}="","",U{lr}-G{lr})', None,
+        ]
+        for j, v in enumerate(row, 1):
+            c = labels.cell(row=lr, column=j, value=v)
+            c.font = INPUT if j == 5 else CALC
+            c.border, c.alignment = BOX, (WRAP if j in (14, 15, 16) else TOP)
+            if j in (17, 18, 19, 21, 23):
+                c.fill = FILL_ME
+            elif p["pool"] == "Golden":
+                c.fill = GOLD_FILL
+        labels.row_dimensions[lr].height = 54
+        lr += 1
+LLAST = lr - 1
+labels.freeze_panes = "B4"
+labels.auto_filter.ref = f"A{LH}:W{LLAST}"
+dv(labels, '"1,2,3,4,5,6,7,8,9,10"', f"R{LH + 1}:S{LLAST}")
+dv(labels, '"1,2,3,4,5,6,7,8,9,10"', f"U{LH + 1}:U{LLAST}")
+labels.cell(row=LH, column=17).comment = Comment(
+    "Doc 2.3 lists an expected outcome per file but doesn't define its values yet, e.g. whether an eyes-closed "
+    "image should be rejected by best-crop selection. Fill in once agreed.", "Claude")
+labels.cell(row=LH, column=21).comment = Comment(
+    "Doc 5.2: two people rate each person against the Monk swatches; a third settles disagreements. "
+    "Regenerate if the result drifted lighter (negative drift).", "Claude")
+
+# ---- Coverage
+cov["A1"] = "Checks the Roster against the doc's section 5.2 requirements. Everything here is a formula; it updates when the Roster changes."
+cov["A1"].font = Font(name=F, italic=True, size=10)
+RP = f"Roster!$B${first}:$B${last}"
+RNG = lambda col: f"Roster!${col}${first}:${col}${last}"
+LP = f"'Label sheet'!$C${LH + 1}:$C${LLAST}"
+crow = 3
+
+
+def section(title, items, col_letters, dev_target, gold_target, gold_min, note):
+    """col_letters: roster columns to count across (two for expressions)."""
+    global crow
+    cov.cell(row=crow, column=1, value=title).font = Font(name=F, bold=True, size=11)
+    cov.cell(row=crow, column=7, value=note).font = Font(name=F, italic=True, size=9, color="595959")
+    crow += 1
+    header(cov, crow, ["Value", "Dev", "Dev plan", "Golden", "Golden plan", "Golden doc minimum", ""], [26, 8, 9, 9, 10, 12, 12])
+    crow += 1
+    start = crow
+    for k, it in enumerate(items):
+        cov.cell(row=crow, column=1, value=it).font = CALC
+        for col_i, pool in ((2, "Dev"), (4, "Golden")):
+            parts = "+".join(f'COUNTIFS({RP},"{pool}",{RNG(c)},$A{crow})' for c in col_letters)
+            cov.cell(row=crow, column=col_i, value=f"={parts}").font = CALC
+        for col_i, val in ((3, dev_target[k] if isinstance(dev_target, list) else dev_target),
+                           (5, gold_target[k] if isinstance(gold_target, list) else gold_target),
+                           (6, gold_min)):
+            c = cov.cell(row=crow, column=col_i, value=val)
+            c.font = INPUT
+        res = cov.cell(row=crow, column=7,
+                       value=f'=IF(AND(B{crow}=C{crow},D{crow}=E{crow},D{crow}>=F{crow}),"OK","Check")')
+        res.font = CALC
+        for j in range(1, 8):
+            cov.cell(row=crow, column=j).border = BOX
+        crow += 1
+    tot = cov.cell(row=crow, column=1, value="Total")
+    tot.font = Font(name=F, bold=True, size=10)
+    for col_i in (2, 3, 4, 5):
+        L = get_column_letter(col_i)
+        cov.cell(row=crow, column=col_i, value=f"=SUM({L}{start}:{L}{crow - 1})").font = Font(name=F, bold=True, size=10)
+    crow += 2
+
+
+exp_dev = [14, 14, 13, 13, 13, 13]
+exp_gold = [7, 7, 7, 7, 6, 6]
+section("Monk Skin Tone band (people)", list(range(1, 11)), ["D"], 4, 2, 2,
+        "Doc: dev 4 per band, golden 2 per band.")
+section("Height band (people)", HEIGHTS, ["K"], 10, 5, 4,
+        "Doc: golden each at least 4 times, spread evenly across skin tones (see matrix below). The doc's child band is dropped.")
+section("Accessory (people, one paired variant each)", ACC_L, ["L"], 8, 4, 2,
+        "Doc: golden each at least twice. Full beard goes to men.")
+hd = quota(HEAD_L, 40, ["Cap forwards", "Headphones", "Cap backwards", "Beanie", "Hijab", "Turban"])
+hg = quota(HEAD_L, 20, ["Cap forwards", "Headphones", "Cap backwards", "Beanie", "Hijab", "Turban"])
+section("Headgear (people, one paired variant each)", HEAD_L, ["M"], [hd[h] for h in HEAD_L], [hg[h] for h in HEAD_L], 2,
+        "Doc: golden each at least twice, including hijab and turban. Hijab goes to women, turban to men.")
+section("Expression (images, two per person)", EXP_L, ["N", "O"], exp_dev, exp_gold, 3,
+        "Doc: golden each at least 3 times; two expression videos per person.")
+section("Gender (people)", ["Female", "Male"], ["F"], 20, 10, 0, "Doc: mix genders in both pools.")
+section("Age band (people)", AGES, ["G"], 10, 5, 0, "Doc: mix age bands in both pools. Adults only: no children in this roster.")
+
+cov.cell(row=crow, column=1, value="Totals").font = Font(name=F, bold=True, size=11)
+crow += 1
+header(cov, crow, ["", "Dev", "Dev plan", "Golden", "Golden plan", "", ""], [26, 8, 9, 9, 10, 12, 12])
+crow += 1
+for lab, fdev, fgold, pd, pg in [
+    ("People", f'=COUNTIF({RP},"Dev")', f'=COUNTIF({RP},"Golden")', 40, 20),
+    ("Generated images (Label sheet)", f'=COUNTIF({LP},"Dev")', f'=COUNTIF({LP},"Golden")', 200, 100),
+    ("Empty-position videos (recorded at TKM, not generated)", None, None, 20, 10),
+]:
+    cov.cell(row=crow, column=1, value=lab).font = CALC
+    cov.cell(row=crow, column=2, value=fdev).font = CALC
+    cov.cell(row=crow, column=3, value=pd).font = INPUT
+    cov.cell(row=crow, column=4, value=fgold).font = CALC
+    cov.cell(row=crow, column=5, value=pg).font = INPUT
+    if fdev:
+        cov.cell(row=crow, column=7, value=f'=IF(AND(B{crow}=C{crow},D{crow}=E{crow}),"OK","Check")').font = CALC
+    for j in range(1, 8):
+        cov.cell(row=crow, column=j).border = BOX
+    crow += 1
+cov.cell(row=crow, column=1, value="Doc total: 330 videos (220 dev, 110 golden) = 300 generated + 30 recorded.").font = Font(name=F, italic=True, size=9)
+crow += 1
+cov.cell(row=crow, column=1, value="Person IDs unique").font = CALC
+cov.cell(row=crow, column=2, value=f'=IF(SUMPRODUCT(1/COUNTIF({RNG("A")},{RNG("A")}))=ROWS({RNG("A")}),"OK","Duplicate IDs")').font = CALC
+crow += 1
+cov.cell(row=crow, column=1, value="Two different expressions per person").font = CALC
+cov.cell(row=crow, column=2, value=f'=IF(SUMPRODUCT(--({RNG("N")}={RNG("O")}))=0,"OK","Same expression twice")').font = CALC
+crow += 1
+cov.cell(row=crow, column=1, value="Rule breaks (children, beard, hijab, turban)").font = CALC
+rb = (f'=COUNTIF({RNG("G")},"Child*")+COUNTIF({RNG("K")},"Child")'
+      f'+SUMPRODUCT(({RNG("L")}="Full beard")*({RNG("F")}<>"Male"))'
+      f'+SUMPRODUCT(({RNG("M")}="Hijab")*({RNG("F")}<>"Female"))'
+      f'+SUMPRODUCT(({RNG("M")}="Turban")*({RNG("F")}<>"Male"))'
+      )
+cov.cell(row=crow, column=2, value=rb).font = CALC
+cov.cell(row=crow, column=3, value=f'=IF(B{crow}=0,"OK","Check")').font = CALC
+crow += 2
+
+for pool in ("Dev", "Golden"):
+    cov.cell(row=crow, column=1, value=f"{pool}: height band x Monk band (people)").font = Font(name=F, bold=True, size=11)
+    crow += 1
+    header(cov, crow, ["Height \\ Monk"] + [str(b) for b in range(1, 11)] + ["Total"],
+           [26] + [8] * 6 + [8] * 5)
+    crow += 1
+    for h in HEIGHTS:
+        cov.cell(row=crow, column=1, value=h).font = CALC
+        for b in range(1, 11):
+            cov.cell(row=crow, column=1 + b,
+                     value=f'=COUNTIFS({RP},"{pool}",{RNG("K")},$A{crow},{RNG("D")},{b})').font = CALC
+            cov.cell(row=crow, column=1 + b).border = BOX
+        cov.cell(row=crow, column=12, value=f"=SUM(B{crow}:K{crow})").font = Font(name=F, bold=True, size=10)
+        crow += 1
+    crow += 1
+for col in range(8, 13):
+    cov.column_dimensions[get_column_letter(col)].width = 8
+cov.column_dimensions["G"].width = 12
+
+# ---- README
+lines = [
+    ("Synthetic people roster: first video set", Font(name=F, bold=True, size=14)),
+    ("Built from 'EME AI Testing Track: Development and Testing Approach' (Nov 17, 2026), section 5.2 and Appendix A.", None),
+    ("", None),
+    ("What's in it", Font(name=F, bold=True, size=11)),
+    ("Roster: 60 fictional people, one row each. 40 dev (4 per Monk band), 20 golden (2 per band). Every person is in one pool only.", None),
+    ("Label sheet: 300 rows, one per generated image. Each person gets 5: baseline, accessory variant, headgear variant, 2 expressions.", None),
+    ("Coverage: formulas that check the Roster against the doc's counts and minimums. Every row should read OK.", None),
+    ("Codes: variant codes for file names, and the prompt wording for skin tone, height placement, variants and expressions.", None),
+    ("", None),
+    ("The numbers", Font(name=F, bold=True, size=11)),
+    ("300 generated images = 60 people x 5. Dev 40 x 5 = 200, golden 20 x 5 = 100.", None),
+    ("The doc's 330 videos add 30 empty-position videos (20 dev, 10 golden) recorded at TKM, which aren't generated and aren't in this roster.", None),
+    ("", None),
+    ("How to edit", Font(name=F, bold=True, size=11)),
+    ("Blue text = input, change freely (most cells have a dropdown). Black text = formula, leave it. Yellow = to fill in during labelling.", None),
+    ("Example labelling row: Labeller 1 Monk = 6, Labeller 2 Monk = 7 -> 'Labellers agree' shows 'No - third rater'; the third rater enters Final Monk = 6.", None),
+    ("Camera is PF1 for everyone as a placeholder until TKM confirms player positions. Take is T01; raise it when an image is regenerated.", None),
+    ("File names follow doc 2.3: Person_Camera_Variant_Source_Take, e.g. P0001_PF1_ACC-GLASSES_SYN_T01.", None),
+    ("", None),
+    ("Rules and assumptions (not in the doc, decided here)", Font(name=F, bold=True, size=11)),
+    ("No children: everyone is 18 or over. The doc's child height band is dropped, leaving 4 bands (short adult, average, tall, seated): 10 dev and 5 golden people each.", None),
+    ("Height is one value per person, since it's where the face sits in frame. Every dev Monk band has all 4 heights; each golden band has 2.", None),
+    ("Full beard goes to men only. Men are clean-shaven at baseline so the beard is the one change.", None),
+    ("Hijab goes to women in Monk bands 2-10; turban to men in bands 3-10, each matched to a heritage where it's commonly worn.", None),
+    ("Accessories and headgear are also spread across Monk band pairs (1-2, 3-4 ...) where the rules allow.", None),
+    ("The 'short adult' placement wording isn't in the doc; it's set just below average on the Codes sheet.", None),
+    ("Tops vary (American casual wear) and are unique within each pool, rather than every person in a plain T-shirt as in Prompt A, so people are easier to tell apart.", None),
+    ("Expected outcome (Label sheet) is left blank: the doc lists it but doesn't define its values yet.", None),
+    ("", None),
+    ("Regenerating", Font(name=F, bold=True, size=11)),
+    (f"Made by a script with a fixed random seed ({SEED}), so the same allocation can be rebuilt exactly.", None),
+]
+for i, (t, fnt) in enumerate(lines, 1):
+    c = readme.cell(row=i, column=1, value=t)
+    c.font = fnt or Font(name=F, size=10)
+    c.alignment = Alignment(wrap_text=True, vertical="top")
+readme.column_dimensions["A"].width = 130
+
+for ws in (readme, roster, labels, cov, codes):
+    ws.sheet_view.showGridLines = ws is not readme and True
+wb.save(OUT)
+print("saved", OUT)
+for people in (dev, gold):
+    print(people[0]["pool"], "acc", Counter(p["acc"] for p in people))
+    print(people[0]["pool"], "head", Counter(p["head"] for p in people))
+    print(people[0]["pool"], "age", Counter(p["age"] for p in people), "gender", Counter(p["gender"] for p in people))

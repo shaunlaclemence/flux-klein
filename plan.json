@@ -11,27 +11,55 @@
       "id": "P001",
       "pool": "development",
       "person": "a fictional man in his early 30s with short dark hair and light skin",
+      "outfit": "a plain black crew-neck t-shirt",
+      "build": "medium athletic build",
       "intended_identity": "White",
       "monk_tone_target": 3
     },
     {
       "id": "P002",
       "pool": "development",
-      "person": "a fictional woman in her late 20s with long black braided hair and deep brown skin",
+      "person": "a fictional woman in her late 20s with long black box braids past her shoulders and deep brown skin",
+      "outfit": "an olive green pullover hoodie",
+      "build": "slim build",
       "intended_identity": "Black",
       "monk_tone_target": 9
     },
     {
       "id": "P003",
       "pool": "development",
-      "person": "a fictional man in his 50s with short grey hair, grey stubble and medium tan skin",
+      "person": "a fictional man in his 50s with collar-length wavy salt-and-pepper hair swept back from his forehead, grey stubble and medium tan skin",
+      "outfit": "a faded light-blue denim button-up shirt with the sleeves rolled up",
+      "build": "average build with a slightly soft middle",
       "intended_identity": "South Asian",
       "monk_tone_target": 6
+    },
+    {
+      "id": "P004",
+      "pool": "development",
+      "person": "a fictional woman in her mid 20s with long straight black hair pulled back in a high ponytail and light golden-beige skin",
+      "outfit": "a white t-shirt under a light-wash denim jacket",
+      "build": "slim and petite, with narrow shoulders, slender arms and a small waist",
+      "figure_width": 0.82,
+      "intended_identity": "Southeast Asian",
+      "monk_tone_target": 5
+    },
+    {
+      "id": "P005",
+      "pool": "development",
+      "person": "a fictional man in his late 30s with thick tightly curled black hair, medium length on top and short at the sides, a short trimmed beard and medium-deep brown skin",
+      "outfit": "a red and black buffalo-check flannel shirt worn open over a heather grey t-shirt",
+      "build": "lean build",
+      "figure_width": 0.9,
+      "intended_identity": "Latino",
+      "monk_tone_target": 7
     },
     {
       "id": "G001",
       "pool": "golden",
       "person": "a fictional woman in her 40s with shoulder-length auburn hair and fair skin",
+      "outfit": "a heather grey crew-neck sweatshirt",
+      "build": "average build",
       "intended_identity": "White",
       "monk_tone_target": 2
     }
@@ -40,7 +68,7 @@
     "portrait": {
       "goal": "Front-facing headshot under neutral light. Establishes the player's likeness and is used for skin-tone annotation.",
       "refs": [],
-      "best": "passport-style colour photo of {person}, facing the camera directly, relaxed neutral expression, evenly lit with no harsh shadows, plain light grey backdrop, natural skin texture",
+      "best": "passport-style colour photo of {person}, wearing {outfit}, facing the camera directly, relaxed neutral expression, evenly lit with no harsh shadows, plain light grey backdrop, natural skin texture",
       "variants": [
         "photorealistic front-facing studio headshot of {person}, looking straight at the camera, neutral expression, soft even lighting, plain light grey background, head and shoulders, sharp focus on the face",
         "passport-style colour photo of {person}, facing the camera directly, relaxed neutral expression, evenly lit with no harsh shadows, plain light grey backdrop, natural skin texture",
@@ -88,6 +116,7 @@
   },
   "swap": {
     "goal": "Person swap in real cabinet photos. Image 1 is the photo with the real player, image 2 is the same camera position with nobody there, image 3 is the generated persona portrait. Only the player changes; every other pixel stays the same.",
+    "face_fix": "Edit image 1, a crop from a real photo of a person standing in an arcade. This is a small retouch, not a new portrait: keep the exact framing and composition of image 1, with the head at the same position and the same size in the frame, turned at the same angle, and looking in the same direction. Only correct the face so it has the facial features of the person in image 2, {person}: the same eyes, eye shape and eye colour, eyebrows, nose, lips, jawline, face shape and skin tone. Both eyes are natural, evenly shaped and sharp, with clear irises and round pupils. Use image 2 only for who the person is, not for its lighting: image 2 is a studio photo with flat, even front light, and none of that studio light, glow or smooth retouched skin may appear. Light the face exactly like the rest of image 1: harsh overhead fluorescent ceiling lights from above, brighter forehead and nose bridge, darker eye sockets, shadows under the brows, nose, lips and chin, the same colour cast, contrast and exposure as the neck and background of image 1, with real skin texture, pores, phone-camera noise and slight softness matching image 1. Everything else in image 1 stays exactly the same: hairstyle, hair, ears, neck, clothing, body, background, lighting, colours and photo grain. Realistic, unretouched candid photo.",
     "photos": "references/cabinet_photos",
     "slots": {
       "low_left": {
@@ -130,12 +159,49 @@
         {
           "background": false,
           "prompt": "Edit image 1, a real photo taken by a camera mounted high up inside an arcade ball-shooting cabinet. Replace only the man in the black t-shirt standing behind the cabinet's front panel with the person from image 2, {person}. Give them the exact face, hairstyle, hair colour, skin tone and age of the person in image 2, with a natural body build, wearing a plain black t-shirt. Keep the man's position, size in the frame and upright neutral standing pose, with the same arm and hand positions. Their head stays level and faces almost straight ahead, turned only a little to their left, and their eyes glance slightly to their left toward the arcade game screens, just past the camera rather than into it. The face is seen almost from the front, sharp and natural, with the same proportions and features as in image 2 and no distortion. Everything else in image 1 stays exactly the same: camera angle, framing and perspective, the lane, the front panel and its handle, the cage and every other object in the foreground, the floor, arcade machines, room, ceiling lights, colours and lighting. Light the person with the same overhead fluorescent light as image 1, with matching shadows, noise and sharpness. Realistic, unretouched photo."
+        },
+        {
+          "background": false,
+          "prompt": "Edit image 1, a real photo taken by a camera mounted inside an arcade ball-shooting cabinet. Replace only the man in the black t-shirt standing behind the cabinet's front panel with the person from image 2, {person}. Give them the exact face, hairstyle, hair colour, skin tone and age of the person in image 2, with a natural body build, wearing {outfit}, the same clothes as in image 2. Keep the man's position, size in the frame and upright neutral standing pose, with the same arm and hand positions. Their head stays level and faces almost straight ahead, turned only a little to one side, and their eyes glance slightly to the same side, just past the camera rather than into it. The face is seen almost from the front, sharp and natural, with the same proportions and features as in image 2 and no distortion. Everything else in image 1 stays exactly the same: camera angle, framing and perspective, the lane, the front panel and its handle, the cage and every other object in the foreground, the floor, arcade machines, room, ceiling lights, colours and lighting. Light the person with the same overhead fluorescent light as image 1, with matching shadows, noise and sharpness. Realistic, unretouched photo."
         }
       ],
       "pose": [
         "Edit image 1, a real photo taken by a camera mounted inside an arcade ball-shooting cabinet. Replace the man in the black t-shirt standing behind the cabinet's front panel with the person from image 3, {person}. Give them the exact face, hair, skin tone and age of the person in image 3, with a natural body build, wearing a plain black t-shirt. Keep the man's exact position, size in the frame and shooting pose: the same arm, elbow, hand and finger positions, the same head angle and gaze direction. The basketball stays exactly where it is in image 1, held in the new person's hands. Image 2 is a photo of the same spot with nobody in it; use it to fill in any background the new person does not cover. Everything else in image 1 stays exactly the same: camera angle, framing, wide-angle lens distortion, lane, front panel, cage, floor, arcade machines, room, ceiling lights, colours and lighting. Light the person with the same overhead fluorescent light as image 1, with matching shadows, noise and sharpness. Realistic, unretouched photo.",
-        "Person swap. In image 1, replace only the man in the black t-shirt with the person from image 3 ({person}), using image 3's face, hair and skin tone. Keep his pose, position, size, black t-shirt and the basketball in his hands exactly as they are. Image 2 shows the empty background behind him. Leave every other pixel of image 1 unchanged."
+        "Person swap. In image 1, replace only the man in the black t-shirt with the person from image 3 ({person}), using image 3's face, hair and skin tone. Keep his pose, position, size, black t-shirt and the basketball in his hands exactly as they are. Image 2 shows the empty background behind him. Leave every other pixel of image 1 unchanged.",
+        {
+          "background": false,
+          "prompt": "Edit image 1, a real photo taken by a camera mounted high up inside an arcade ball-shooting cabinet. Replace only the man in the black t-shirt standing behind the cabinet's front panel with the person from image 2, {person}. Give them the exact face, hairstyle, hair colour, skin tone and age of the person in image 2, with a natural body build, wearing {outfit}, the same clothes as in image 2. Keep the man's position, size in the frame and shooting pose: the same arm, elbow, hand and finger positions. The basketball stays exactly where it is in image 1, held in the new person's hands. Their eyes are focused on the hoop, just past the camera rather than into it. The face is clearly visible, sharp and natural, with the same proportions and features as in image 2 and no distortion. Everything else in image 1 stays exactly the same: camera angle, framing and perspective, the lane, the front panel and its handle, the cage and every other object in the foreground, the floor, arcade machines, room, ceiling lights, colours and lighting. Light the person with the same overhead fluorescent light as image 1, with matching shadows, noise and sharpness. Realistic, unretouched photo."
+        },
+        {
+          "background": false,
+          "prompt": "Edit image 1, a real photo taken by a camera mounted inside an arcade ball-shooting cabinet. Replace only the man in the black t-shirt standing behind the cabinet's front panel with the person from image 2, {person}. Give them the exact face, hairstyle, hair colour, skin tone and age of the person in image 2, with a natural body build, wearing {outfit}, the same clothes as in image 2. Keep the man's position, size in the frame and shooting pose: the same arm, elbow, hand and finger positions. The basketball stays exactly where it is in image 1, held in the new person's hands. Their eyes are focused on the hoop, just past the camera rather than into it. The face is clearly visible, sharp and natural, with the same proportions and features as in image 2 and no distortion. Everything else in image 1 stays exactly the same: camera angle, framing and perspective, the lane, the front panel and its handle, the cage and every other object in the foreground, the floor, arcade machines, room, ceiling lights, colours and lighting. Light the person with the same overhead fluorescent light as image 1, with matching shadows, noise and sharpness. Realistic, unretouched photo."
+        }
       ]
     }
+  },
+  "illustrate": {
+    "goal": "The player drawn into each reference pose illustration: the illustration's exact art style and pose, with the player's own face and clothing.",
+    "poses": {
+      "pose_1": {
+        "file": "references/poses/pose_1.png",
+        "action": "standing half-turned, raising the index finger of one hand to the lips in a 'shh' gesture, looking at the viewer with a slight smile",
+        "torso": {
+          "neck_y": 0.33,
+          "full_y": 0.42,
+          "center_x": 0.5
+        }
+      },
+      "pose_2": {
+        "file": "references/poses/pose_2.png",
+        "action": "leaping up for a one-handed dunk, holding a basketball high above the head in the raised hand, the other arm swinging out to the side, looking up at the ball with the mouth open",
+        "torso": {
+          "neck_y": 0.55,
+          "full_y": 0.63,
+          "center_x": 0.62
+        }
+      }
+    },
+    "prompt": "Image 1 is a greyscale engraving-style ink illustration of a man {action}. Draw the person from image 2, {person}, doing exactly that pose, in place of the man. Keep the pose itself from image 1: the same gesture, the same arm, hand and finger positions, the same head angle and expression, anything held, the same framing and crop, and the same place on the plain white background. Do not copy the man's body or his outline: draw the person with their own body, {build}. Wherever the person is smaller or slimmer than the man, draw them clearly narrower than his outline, with narrower shoulders, slimmer arms, neck and waist, and more white space around the figure; a woman has a woman's figure. The face must be clearly recognisable as the person in image 2: their face shape, face length, eyes, eye shape, eyebrows, nose, lips, jawline, facial hair, hairstyle and hair texture, with only the expression taken from image 1. None of the original man's facial features, face shape or smile may remain. Dress them in their own clothes from image 2, {outfit}, fitted to their own body and not oversized; nothing of the man's clothes remains. No glasses unless the person wears them in image 2. Keep image 1's exact art style: bold outer contour, fine engraved crosshatching and halftone dot shading, the same soft mid-grey tonal range with no solid black areas, greyscale only, the same line weight, dot size and level of detail. A flat ink illustration, not a photo.",
+    "note": "Use two references only: the pose and one photo of the player. A third reference (the portrait) makes Klein re-compose the figure instead of keeping the pose. A player with figure_width below 1 gets the pose image narrowed from the neck down (see each pose's torso) before Klein sees it, because Klein follows the outline far more than words about body size."
   }
 }

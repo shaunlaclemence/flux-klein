@@ -7,6 +7,7 @@
 #   "accelerate",
 #   "safetensors",
 #   "pillow",
+#   "opencv-python-headless<5",
 # ]
 #
 # [tool.uv.sources]
@@ -47,6 +48,7 @@ import hashlib
 import html
 import json
 import os
+import random
 import shutil
 import sys
 from pathlib import Path
@@ -104,7 +106,9 @@ def get_shot(plan, shot):
 
 
 def fill(template, player):
-    return template.replace("{person}", player["person"])
+    return (template.replace("{person}", player["person"])
+            .replace("{outfit}", player.get("outfit", "casual clothes"))
+            .replace("{build}", player.get("build", "their own natural build, as in the photo")))
 
 
 def variant_parts(spec):
@@ -180,7 +184,7 @@ def make_image(gen, plan, round_name, player, shot, variant, spec, seed, ref_pat
     prompt = fill(template, player)
     # The file name changes with anything that changes the result, so reruns skip only true repeats.
     refs_key = ",".join(rel(p) for p in ref_paths)
-    key = short_hash(f"{template}|{refs_key}|{gen.model_variant}|{negative}|{w}x{h}|{steps}|{guidance}")
+    key = short_hash(f"{prompt}|{refs_key}|{gen.model_variant}|{negative}|{w}x{h}|{steps}|{guidance}")
     out = RUNS / round_name / player["id"] / shot / f"v{variant}_{key}_s{seed}.png"
     if out.exists():
         print(f"  skip {rel(out)} (already made)")
@@ -328,14 +332,58 @@ def cached_ref(round_name, source, box):
     return dest
 
 
+def random_slots(photos, pid, counts, seed):
+    """Pick photos at random from with_person/<kind>/<angle>/, spreading picks across camera angles.
+    The pick depends only on --random-seed and the player, so a rerun picks the same photos."""
+    rng = random.Random(f"{seed}:{pid}")
+    slots = {}
+    for kind, n in counts.items():
+        by_angle = {}
+        for p in sorted((photos / "with_person" / kind).rglob("*.png")):
+            by_angle.setdefault(p.parent.name, []).append(p)
+        angles = list(by_angle)
+        rng.shuffle(angles)
+        for i in range(min(n, sum(map(len, by_angle.values())))):
+            # One photo per angle first; only reuse an angle once every angle has been used.
+            for angle in angles[i % len(angles):] + angles[:i % len(angles)]:
+                free = [p for p in by_angle[angle] if p not in [s["_path"] for s in slots.values()]]
+                if free:
+                    break
+            scene = rng.choice(free)
+            empty = sorted((photos / "no_person" / angle).glob("*.png"))
+            if not empty:
+                sys.exit(f"No empty photo in {photos / 'no_person' / angle} for {scene.name}")
+            name = f"{angle}{'_pose' if kind == 'pose' else ''}_{scene.stem.replace('IMG_', '')}"
+            slots[name] = {"kind": kind, "scene": scene.relative_to(photos).as_posix(),
+                           "background": empty[0].relative_to(photos).as_posix(), "_path": scene}
+    return slots
+
+
+def parse_variants(values, kinds):
+    """--variants 6 runs variant 6 of every kind; --variants neutral=6 pose=3 sets each kind."""
+    if values is None:
+        return None
+    chosen = {k: set() for k in kinds}
+    for v in values:
+        kind, _, num = v.rpartition("=")
+        if not num.isdigit() or (kind and kind not in chosen):
+            sys.exit(f"--variants takes numbers or kind=number with a kind from: {', '.join(kinds)}")
+        for k in ([kind] if kind else kinds):
+            chosen[k].add(int(num))
+    return chosen
+
+
 def cmd_swap(args):
     from PIL import Image
 
     plan = read_json(PLAN_PATH, None)
     cfg = plan.get("swap") or sys.exit("plan.json has no swap section.")
     photos = HERE / cfg["photos"]
+    randomised = args.random_neutral or args.random_pose
+    if randomised and args.slot:
+        sys.exit("Use --slot or --random-neutral/--random-pose, not both.")
     slots = list(dict.fromkeys(args.slot)) if args.slot else list(cfg["slots"])
-    for slot in slots:
+    for slot in [] if randomised else slots:
         if slot not in cfg["slots"]:
             sys.exit(f"Unknown slot {slot}. Slots: {', '.join(cfg['slots'])}")
         for key in ("scene", "background"):
@@ -343,30 +391,45 @@ def cmd_swap(args):
                 sys.exit(f"{slot}: missing {key} photo {photos / cfg['slots'][slot][key]}")
     if args.size < 64 or args.size % 16:
         sys.exit("--size must be at least 64 and a multiple of 16")
+    wanted = parse_variants(args.variants, list(cfg["variants"]))
+    kinds_used = ({k for k, n in (("neutral", args.random_neutral), ("pose", args.random_pose)) if n}
+                  if randomised else {cfg["slots"][s]["kind"] for s in slots})
     if args.best:
-        unpromoted = sorted({cfg["slots"][s]["kind"] for s in slots} - {k for k, v in cfg["best"].items() if v})
+        unpromoted = sorted(kinds_used - {k for k, v in cfg["best"].items() if v})
         if unpromoted:
             sys.exit(f"No promoted swap prompt for: {', '.join(unpromoted)}. Promote one with `pick --promote`.")
+    portrait_files = {}
+    for item in args.portrait_file or []:
+        pid, _, path = item.partition("=")
+        if not path or not (HERE / path).is_file():
+            sys.exit(f"--portrait-file needs PLAYER=path to an existing image, got {item!r}")
+        portrait_files[pid] = HERE / path
     selected = read_json(SELECTED_PATH, {})
     d = plan["defaults"]
     portrait_cfg = plan["shots"]["portrait"]
     portrait_prompt = portrait_cfg.get("best") or portrait_cfg["variants"][0]
+
+    def variants_for(kind):
+        if args.best:
+            return [("best", cfg["best"][kind])]
+        return [(i, t) for i, t in enumerate(cfg["variants"][kind]) if wanted is None or i in wanted[kind]]
 
     gen = Generator(args.offload)
     for pid in args.player:
         player = get_player(plan, pid)
         if player["pool"] == "golden" and not args.allow_golden:
             sys.exit(f"{pid} is a golden player and must stay out of prompt tuning.")
+        slot_specs = (random_slots(photos, pid, {"neutral": args.random_neutral, "pose": args.random_pose},
+                                   args.random_seed)
+                      if randomised else {s: cfg["slots"][s] for s in slots})
         if args.dry_run:
-            print(f"{pid}, seeds {args.seeds}: portrait ({args.portrait}), then")
-            for slot in slots:
-                spec = cfg["slots"][slot]
+            source = f"file {portrait_files[pid]}" if pid in portrait_files else args.portrait
+            print(f"{pid}, seeds {args.seeds}: portrait ({source}), then")
+            for slot, spec in slot_specs.items():
                 with Image.open(photos / spec["scene"]) as im:
                     scale = min(args.size / max(im.size), 1)
                     w, h = (max(16, round(v * scale / 16) * 16) for v in im.size)
-                chosen = [("best", cfg["best"][spec["kind"]])] if args.best else [
-                    (i, t) for i, t in enumerate(cfg["variants"][spec["kind"]])
-                    if args.variants is None or i in args.variants]
+                chosen = variants_for(spec["kind"])
                 for i, t in chosen:
                     if isinstance(t, dict) and t.get("background") is False:
                         refs = f"image 1 {spec['scene']}  image 2 portrait"
@@ -375,8 +438,10 @@ def cmd_swap(args):
                     print(f"  {slot:15} {spec['kind']:8} {w}x{h}  v{i}  {refs}")
             continue
         for seed in args.seeds:
-            # 1. The persona portrait: generated fresh for this seed, or the one already picked.
-            if args.portrait == "selected":
+            # 1. The persona portrait: a given file, generated fresh for this seed, or the one already picked.
+            if pid in portrait_files:
+                portrait = portrait_files[pid]
+            elif args.portrait == "selected":
                 entry = selected.get(pid, {}).get("portrait")
                 if not entry:
                     sys.exit(f"{pid}: no picked portrait. Drop --portrait selected to generate one.")
@@ -387,20 +452,13 @@ def cmd_swap(args):
             identity = cached_ref(args.round, portrait, (args.identity_size, args.identity_size))
 
             # 2. One swap per camera slot, using that portrait.
-            for slot in slots:
-                spec = cfg["slots"][slot]
+            for slot, spec in slot_specs.items():
                 box = (args.size, args.size)
                 scene = cached_ref(args.round, photos / spec["scene"], box)
                 background = cached_ref(args.round, photos / spec["background"], box)
                 with Image.open(scene) as im:
                     w, h = (max(16, round(v / 16) * 16) for v in im.size)
-                if args.best:
-                    variants = [("best", cfg["best"][spec["kind"]])]
-                else:
-                    variants = list(enumerate(cfg["variants"][spec["kind"]]))
-                    if args.variants is not None:
-                        variants = [(i, t) for i, t in variants if i in args.variants]
-                for variant, template in variants:
+                for variant, template in variants_for(spec["kind"]):
                     # A variant can be {"prompt": ..., "background": false} to leave out the empty
                     # photo; its prompt then calls the portrait image 2 instead of image 3.
                     use_background = not (isinstance(template, dict) and template.get("background") is False)
@@ -409,6 +467,244 @@ def cmd_swap(args):
                                refs, w, h, d["steps"], d["guidance"])
     if not args.dry_run:
         print(f"Contact sheet: {build_sheet(args.round)}")
+
+
+# ---------- face pass on swapped photos ----------
+
+def find_face(path):
+    """(cx, cy, size) of the face in an image, or None. Several OpenCV Haar detectors vote; the box most
+    of them agree on wins, which drops their stray hits on hands, shirts and machines."""
+    import cv2
+
+    img = cv2.imread(str(path))
+    grey = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    width = grey.shape[1]
+    root = cv2.data.haarcascades
+    boxes = []
+    for name in ("haarcascade_frontalface_default.xml", "haarcascade_frontalface_alt2.xml"):
+        boxes += [tuple(map(int, b)) for b in
+                  cv2.CascadeClassifier(root + name).detectMultiScale(grey, 1.08, 5, minSize=(36, 36))]
+    profile = cv2.CascadeClassifier(root + "haarcascade_profileface.xml")
+    boxes += [tuple(map(int, b)) for b in profile.detectMultiScale(grey, 1.08, 5, minSize=(36, 36))]
+    boxes += [(width - x - w, y, w, h) for x, y, w, h in
+              (map(int, b) for b in profile.detectMultiScale(cv2.flip(grey, 1), 1.08, 5, minSize=(36, 36)))]
+    if not boxes:
+        return None
+    centres = [(x + w / 2, y + h / 2, w) for x, y, w, h in boxes]
+
+    def agreeing(c):
+        return [o for o in centres if abs(o[0] - c[0]) < 0.6 * c[2] and abs(o[1] - c[1]) < 0.6 * c[2]]
+
+    best = max(centres, key=lambda c: (len(agreeing(c)), c[2]))
+    group = agreeing(best)
+    if len(group) < 2:
+        return None
+    median = lambda vals: sorted(vals)[len(vals) // 2]
+    return median([g[0] for g in group]), median([g[1] for g in group]), median([g[2] for g in group])
+
+
+def paste_face(photo_path, face_path, box, face, out_path, light=0.6):
+    """Shrink the redrawn crop back into the photo inside a soft oval around the face, with the
+    colour matched to the original so the skin tone does not shift. The redraw is first scaled and
+    shifted so its face sits exactly on the original face. Returns False, writing nothing, if the
+    redrawn face cannot be found or has moved or changed size too much to line up."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+
+    photo = Image.open(photo_path).convert("RGB")
+    left, top, side = box
+    cx, cy, fs = face[0] - left, face[1] - top, face[2]
+    redraw = Image.open(face_path).convert("RGB")
+    k = side / redraw.width
+    found = find_face(face_path)
+    if not found:
+        print("    no face found in the redraw; not used")
+        return False
+    nx, ny, nfs = found[0] * k, found[1] * k, found[2] * k
+    scale = fs / nfs
+    if not 0.75 <= scale <= 1.33 or abs(nx - cx) > 0.5 * fs or abs(ny - cy) > 0.5 * fs:
+        print(f"    redrawn face moved or resized too much (scale {scale:.2f}); not used")
+        return False
+    # Similarity transform: redraw pixel (u, v) lands on photo-crop pixel (cx + (u - nx) * scale, ...).
+    big = redraw.resize((round(side * scale), round(side * scale)), Image.Resampling.LANCZOS)
+    new = Image.new("RGB", (side, side))
+    new.paste(photo.crop((left, top, left + side, top + side)))
+    new.paste(big, (round(cx - nx * scale), round(cy - ny * scale)))
+    old = photo.crop((left, top, left + side, top + side))
+    mask = Image.new("L", (side, side), 0)
+    ImageDraw.Draw(mask).ellipse((cx - 0.62 * fs, cy - 0.85 * fs, cx + 0.62 * fs, cy + 0.75 * fs), fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(0.12 * fs))
+    m = np.asarray(mask, dtype=np.float64)[..., None] / 255
+    a, b = np.asarray(new, dtype=np.float64), np.asarray(old, dtype=np.float64)
+    weight = m.sum() or 1
+
+    def blur(arr, radius):
+        return np.asarray(Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).filter(
+            ImageFilter.GaussianBlur(radius)), dtype=np.float64)
+
+    # 1. Scene lighting: swap the redraw's broad light and shade (the studio look) for the original's,
+    #    keeping the redraw's features. Both faces are aligned, so the shading falls in the same places.
+    radius = max(2.0, 0.16 * fs)
+    a = a - light * blur(a, radius) + light * blur(b, radius)
+    # 2. Colour and contrast: match each channel's mean and spread under the mask to the original.
+    mean_a, mean_b = (a * m).sum((0, 1)) / weight, (b * m).sum((0, 1)) / weight
+    std_a = np.sqrt((((a - mean_a) ** 2) * m).sum((0, 1)) / weight)
+    std_b = np.sqrt((((b - mean_b) ** 2) * m).sum((0, 1)) / weight)
+    a = (a - mean_a) * np.clip(std_b / np.maximum(std_a, 1e-3), 0.7, 1.4) + mean_b
+    # 3. Grain: add noise until the redraw is as noisy as the photo around it.
+    grain = lambda arr: np.sqrt((((arr - blur(arr, 1.0)) ** 2) * m).sum() / (weight * 3))
+    missing = max(grain(b) ** 2 - grain(a) ** 2, 0) ** 0.5
+    a = a + np.random.default_rng(0).normal(0, missing, a.shape[:2])[..., None]
+    blended = np.clip(a * m + b * (1 - m), 0, 255).astype(np.uint8)
+    photo.paste(Image.fromarray(blended), (left, top))
+    photo.save(out_path)
+    return True
+
+
+def cmd_facefix(args):
+    from PIL import Image
+
+    plan = read_json(PLAN_PATH, None)
+    template = plan.get("swap", {}).get("face_fix") or sys.exit("plan.json has no swap.face_fix prompt.")
+    d = plan["defaults"]
+    records = [r for r in read_manifest(args.round)
+               if r["shot"] != "portrait" and not r["shot"].endswith("_face")
+               and not str(r["variant"]).endswith("f")
+               and (not args.player or r["player"] in args.player)
+               and (not args.shot or r["shot"] in args.shot)]
+    if not records:
+        sys.exit(f"No swapped images in round {args.round} match --player/--shot.")
+    gen = Generator(args.offload)
+    for r in records:
+        player = get_player(plan, r["player"])
+        photo = HERE / r["image"]
+        identity = HERE / r["refs"][-1]          # the portrait the swap used
+        face = find_face(photo)
+        if not face:
+            print(f"  {r['player']} {r['shot']}: no face found, skipped")
+            continue
+        cx, cy, fs = face
+        with Image.open(photo) as im:
+            pw, ph = im.size
+        side = min(int(fs * args.context), pw, ph)
+        left = int(min(max(cx - side / 2, 0), pw - side))
+        top = int(min(max(cy - side * 0.45, 0), ph - side))   # a little more room below for the neck
+        crop = RUNS / args.round / "_refs" / f"face_{photo.stem}_{r['player']}_{r['shot']}_{side}.png"
+        if not crop.exists():
+            crop.parent.mkdir(parents=True, exist_ok=True)
+            with Image.open(photo) as im:
+                im.convert("RGB").crop((left, top, left + side, top + side)).resize(
+                    (args.size, args.size), Image.Resampling.LANCZOS).save(crop)
+        print(f"  {r['player']} {r['shot']}: face {fs:.0f} px, redrawing a {side} px crop at {args.size} px")
+        redrawn = make_image(gen, plan, args.round, player, f"{r['shot']}_face", f"{r['variant']}", template,
+                             args.seed, [crop, identity], args.size, args.size, d["steps"], d["guidance"])
+        out = photo.with_name(f"{photo.stem}_f{redrawn.stem.split('_')[1]}_l{round(args.light * 100)}.png")
+        if out.exists():
+            continue
+        if not paste_face(photo, redrawn, (left, top, side), face, out, args.light):
+            continue
+        rec = dict(r, variant=f"{r['variant']}f", image=rel(out), refs=[rel(photo), rel(redrawn)],
+                   created=dt.datetime.now().isoformat(timespec="seconds"), face_box=[left, top, side])
+        append_manifest(args.round, rec)
+        print(f"    saved {rel(out)}", flush=True)
+    print(f"Contact sheet: {build_sheet(args.round)}")
+
+
+# ---------- the person drawn into the reference pose illustrations ----------
+
+def match_tones(image_path, reference_path, out_path):
+    """Greyscale, with the drawing's darkest ink and middle grey moved to the reference's, so it has the
+    reference's tonal range. Only three points are matched (dark, middle, white paper), which keeps each
+    drawing's own light and shade; full histogram matching turned medium skin tones muddy."""
+    import numpy as np
+    from PIL import Image
+
+    img = np.asarray(Image.open(image_path).convert("L"), dtype=np.float64)
+    ref = np.asarray(Image.open(reference_path).convert("L"), dtype=np.float64)
+    ink_img, ink_ref = img < 245, ref < 245
+    if ink_img.any() and ink_ref.any():
+        src = [*np.percentile(img[ink_img], [2, 50]), 255]
+        dst = [*np.percentile(ref[ink_ref], [2, 50]), 255]
+        if src[0] < src[1] < 255:
+            img = np.interp(img, src, dst)
+    Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(out_path)
+
+
+def narrow_figure(image, torso, width):
+    """Squeeze the figure horizontally toward the torso centre, from the neck down, to `width` (e.g. 0.82).
+    The head, and anything above the neck such as a raised hand, stay put; a ramp from torso["neck_y"] to
+    torso["full_y"] (fractions of the height) avoids a hard step. Klein follows the outline of the pose
+    image far more than any words about body size, so a slimmer outline is what gets a slimmer figure."""
+    import numpy as np
+    from PIL import Image
+
+    arr = np.asarray(image.convert("RGB"))
+    h, w = arr.shape[:2]
+    ys = np.arange(h)[:, None] / h
+    ramp = np.clip((ys - torso["neck_y"]) / max(torso["full_y"] - torso["neck_y"], 1e-6), 0, 1)
+    scale = 1 - (1 - width) * ramp                       # 1 above the neck, `width` from full_y down
+    cx = torso["center_x"] * w
+    src_x = np.rint(cx + (np.arange(w)[None, :] - cx) / scale).astype(int)
+    src_y = np.repeat(np.arange(h)[:, None], w, axis=1)
+    inside = (src_x >= 0) & (src_x < w)
+    out = np.full_like(arr, 255)
+    out[inside] = arr[src_y[inside], src_x[inside]]
+    return Image.fromarray(out)
+
+
+def cmd_illustrate(args):
+    from PIL import Image
+
+    plan = read_json(PLAN_PATH, None)
+    cfg = plan.get("illustrate") or sys.exit("plan.json has no illustrate section.")
+    d = plan["defaults"]
+    poses = args.pose or list(cfg["poses"])
+    for pose in poses:
+        if pose not in cfg["poses"]:
+            sys.exit(f"Unknown pose {pose}. Poses: {', '.join(cfg['poses'])}")
+
+    def pairs(items, flag):
+        out = {}
+        for item in items or []:
+            pid, _, path = item.partition("=")
+            if not path or not (HERE / path).is_file():
+                sys.exit(f"{flag} needs PLAYER=path to an existing image, got {item!r}")
+            out[pid] = HERE / path
+        return out
+
+    photos, portraits = pairs(args.photo, "--photo"), pairs(args.portrait_file, "--portrait-file")
+    gen = Generator(args.offload)
+    for pid, photo in photos.items():
+        player = get_player(plan, pid)
+        if player["pool"] == "golden" and not args.allow_golden:
+            sys.exit(f"{pid} is a golden player and must stay out of prompt tuning.")
+        for pose in poses:
+            spec = cfg["poses"][pose]
+            # The pose art has a transparent background; the model gets it on white.
+            src = HERE / spec["file"]
+            width = float(player.get("figure_width", 1))
+            narrow = width < 1 and "torso" in spec
+            with Image.open(src) as im:
+                scale = min(args.size / max(im.size), 1)
+                w, h = (max(16, round(v * scale / 16) * 16) for v in im.size)
+                tag = f"_w{round(width * 100)}" if narrow else ""
+                ref = RUNS / args.round / "_refs" / f"{src.stem}_{short_hash(rel(src))}_white{tag}_{w}x{h}.png"
+                if not ref.exists():
+                    ref.parent.mkdir(parents=True, exist_ok=True)
+                    rgba = im.convert("RGBA").resize((w, h), Image.Resampling.LANCZOS)
+                    flat = Image.new("RGB", rgba.size, "white")
+                    flat.paste(rgba, mask=rgba.getchannel("A"))
+                    if narrow:   # a slimmer player gets a slimmer outline to trace
+                        flat = narrow_figure(flat, spec["torso"], width)
+                    flat.save(ref)
+            refs = [ref, photo] + ([portraits[pid]] if pid in portraits else [])
+            template = cfg["prompt"].replace("{action}", spec["action"])
+            out = make_image(gen, plan, args.round, player, pose, "0", template, args.seed, refs, w, h,
+                             d["steps"], d["guidance"])
+            grey = out.with_name(f"{out.stem}_grey.png")
+            if not grey.exists():
+                match_tones(out, ref, grey)
+    print(f"Contact sheet: {build_sheet(args.round)}")
 
 
 # ---------- contact sheet ----------
@@ -431,6 +727,8 @@ def build_sheet(round_name):
         swap = swap_slots(plan).get(shot)
         if swap:
             goal = f"{swap['kind']} · camera {shot.replace('_pose', '').replace('_', ' ')}. {plan['swap']['goal']}"
+        elif shot not in plan["shots"] and "swap" in plan:   # a randomly picked swap photo
+            goal = f"{'pose' if '_pose_' in shot else 'neutral'} · photo {shot.replace('_', ' ')}. {plan['swap']['goal']}"
         else:
             goal = plan["shots"].get(shot, {}).get("goal", "")
         goal = html.escape(goal)
@@ -524,8 +822,16 @@ def main():
     w.add_argument("--player", required=True, action="append", help="player ID (repeatable)")
     w.add_argument("--seeds", type=int, nargs="+", default=[1], help="one portrait and one set of swaps per seed")
     w.add_argument("--slot", action="append", help="limit to these slots from plan.json (repeatable)")
-    w.add_argument("--variants", type=int, nargs="+", help="run only these swap variant numbers")
+    w.add_argument("--variants", nargs="+", metavar="N|KIND=N",
+                   help="run only these swap variants: 6 for every kind, or neutral=6 pose=3")
     w.add_argument("--best", action="store_true", help="use only the promoted swap prompts")
+    w.add_argument("--random-neutral", type=int, default=0, metavar="N",
+                   help="instead of the plan's slots, swap into N random photos from with_person/neutral")
+    w.add_argument("--random-pose", type=int, default=0, metavar="N",
+                   help="and N random photos from with_person/pose (different angles where possible)")
+    w.add_argument("--random-seed", type=int, default=1, help="change to pick different random photos")
+    w.add_argument("--portrait-file", action="append", metavar="PLAYER=PATH",
+                   help="use this image as the player's portrait, e.g. P001=runs/s1/P001/portrait/x.png")
     w.add_argument("--portrait", choices=["generate", "selected"], default="generate",
                    help="generate a new portrait per seed (default), or reuse the player's picked one")
     w.add_argument("--size", type=int, default=1024, help="long edge of the swapped photos (default 1024)")
@@ -535,11 +841,39 @@ def main():
     w.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
     w.set_defaults(func=cmd_swap)
 
+    f = sub.add_parser("facefix", help="redraw the face in each swapped photo from the portrait, then blend it back")
+    f.add_argument("--round", required=True)
+    f.add_argument("--player", action="append", help="limit to these players (repeatable)")
+    f.add_argument("--shot", action="append", help="limit to these swap shots, e.g. low_right_0622 (repeatable)")
+    f.add_argument("--seed", type=int, default=1)
+    f.add_argument("--size", type=int, default=1024, help="size the face crop is redrawn at (default 1024)")
+    f.add_argument("--light", type=float, default=0.6,
+                   help="how much of the original photo's light and shade to keep on the new face, 0 to 1 "
+                        "(default 0.6); higher looks more like the scene, lower keeps more of the redraw")
+    f.add_argument("--context", type=float, default=6.0,
+                   help="crop side as a multiple of the detected face size (default 6.0); smaller crops "
+                        "make Klein re-frame the face as a new headshot")
+    f.add_argument("--offload", choices=["auto", "sequential", "model", "none"], default="auto")
+    f.set_defaults(func=cmd_facefix)
+
+    il = sub.add_parser("illustrate", help="draw a player into the greyscale reference pose illustrations")
+    il.add_argument("--round", required=True)
+    il.add_argument("--photo", required=True, action="append", metavar="PLAYER=PATH",
+                    help="photo of the player whose face and clothing to draw (repeatable, one per player)")
+    il.add_argument("--portrait-file", action="append", metavar="PLAYER=PATH",
+                    help="the player's portrait, added as a third reference for the face")
+    il.add_argument("--pose", action="append", help="limit to these poses from plan.json (repeatable)")
+    il.add_argument("--seed", type=int, default=1)
+    il.add_argument("--size", type=int, default=1536, help="long edge of the illustration (default 1536)")
+    il.add_argument("--offload", choices=["auto", "sequential", "model", "none"], default="auto")
+    il.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
+    il.set_defaults(func=cmd_illustrate)
+
     e = sub.add_parser("edit", help="insert a fictional player into real cabinet photos")
     add_edit_arguments(e, backend="cuda")
 
     args = p.parse_args()
-    if getattr(args, "shot", None) and isinstance(args.shot, list):
+    if args.func is cmd_batch and args.shot:
         args.shot = [s for s in SHOT_ORDER if s in args.shot]
     args.func(args)
 

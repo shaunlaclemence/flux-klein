@@ -21,6 +21,24 @@ The 15 source PNGs are in `references/cabinet_photos/`, split by whether a playe
 | `low_right/`: low, on the right side of the lane | 0615 | 0622 | 0634, 0635 |
 | `high_right/`: high, on the right side of the lane | 0620 | 0626 | 0636 |
 
+## Persona card references
+
+From `Persona Card Templates_2026-11-24.zip` (Swingers Persona Card Templates):
+
+- `references/poses/`: the two reference poses for the final test, the `Illustrations/Green.png` (`pose_1.png`, finger to lips) and `Green 2.png` (`pose_2.png`, one-handed dunk) illustrations converted to greyscale. The transparent background is kept.
+- `references/persona_cards/<card>/front.png` and `back.png`: the 14 card designs from `PNG/`, at full size.
+- `references/persona_cards/duotones.json`: each card's duotone pair, the `top` and `bottom` colours of the gradient behind the art. They're measured on the front, where the stat boxes don't hide the gradient; front and back use the same pair. The values are sampled from the PNGs, so they're approximate, not the design file's swatches.
+
+## Synthetic people roster
+
+`dataset/synthetic_people_roster.xlsx` is the roster for the first test set in the EME AI testing doc (section 5.2): 60 fictional adults, 40 dev and 20 golden, balanced across Monk band, height, accessory, headgear, expression, gender and age. Its label sheet has one row per image (300: baseline, accessory, headgear and two expressions per person) with the file name and prompts, and its coverage sheet checks the counts. `dataset/make_roster.py` rebuilds it with a fixed seed:
+
+```powershell
+python dataset/make_roster.py dataset/synthetic_people_roster.xlsx
+```
+
+Open the result in Excel once and save it, so the formulas get their values.
+
 ## Person swap round
 
 `swap` makes one complete set per player and seed: a newly generated **portrait** of the persona, then that persona swapped into five real photos, with the rest of each photo kept the same.
@@ -43,7 +61,37 @@ uv run iterate.py swap --round s1 --player P001 --seeds 1 2
 - Open `runs/s1/index.html` to compare. Pick and promote the best variant for a slot with `pick --round s1 --player P001 --shot high_left --variant 0 --seed 1 --promote`; that sets the best prompt for every slot of the same kind.
 - Once both kinds are promoted, `--best` runs only the promoted prompts.
 - `--portrait selected` reuses the player's picked portrait instead of generating a new one.
-- `--slot` and `--variants` limit a run. `--size 768` explores faster (576×768 instead of 768×1024).
+- `--slot` and `--variants` limit a run; `--variants neutral=6 pose=3` sets one prompt per kind. `--size 768` explores faster (576×768 instead of 768×1024).
+- `--random-neutral 2 --random-pose 1` swaps into randomly picked photos from `with_person/` instead of the five slots, spread across camera angles. The same `--random-seed` picks the same photos again.
+- `--portrait-file P001=path/to/portrait.png` uses a specific portrait instead of generating one.
+
+### Face pass
+
+In these photos a face is only 55–110 px tall, too small for the 4-step model to draw clean eyes or hold the likeness. `facefix` redraws each face at 1024 px from the player's portrait, then blends it back:
+
+```powershell
+uv run iterate.py facefix --round s2
+```
+
+1. OpenCV face detectors find the face. Their stray hits are dropped by voting.
+2. A crop about 6× the face width is scaled up to 1024 px. With a smaller crop, Klein re-frames the face as a new front-facing headshot.
+3. Klein redraws only the face with the `swap.face_fix` prompt from `plan.json`, keeping the head turn and framing.
+4. The redrawn face is aligned to the original face and blended in with a soft oval edge, matching the original colour. If the face can't be found or doesn't line up, the redraw isn't used.
+
+The result is saved next to the swap as `<name>_f<hash>.png`, and the raw redraw goes in `<shot>_face/`. `--player` and `--shot` limit a run.
+
+## Pose illustrations
+
+`illustrate` draws a player into each greyscale reference pose in `references/poses/`. It keeps the illustration's art style and pose, and swaps in the player's own face, hair and clothes:
+
+```powershell
+uv run iterate.py illustrate --round i2 --photo P001=runs/s2/P001/low_right_0622/<face-passed swap>.png
+```
+
+- Give one `--photo` per player. A face-passed swap works well, because it shows the face and the outfit.
+- Use the pose and one photo only. Adding the portrait as a third reference (`--portrait-file`) makes Klein re-compose the figure instead of keeping the pose.
+- The prompt and the per-pose descriptions are under `illustrate` in `plan.json`. The output is 1024×1536, about 2 minutes per image.
+- Each result also gets a `_grey.png` copy. It's converted to greyscale, with its darkest ink and middle grey moved to the reference's, so all the drawings share one tonal range. The background is white, not transparent.
 
 ## Edit real cabinet photos
 
