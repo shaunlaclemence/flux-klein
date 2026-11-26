@@ -1,0 +1,244 @@
+{
+  "source": "Persona Card Templates_2026-11-24.zip / Swingers Persona Card Templates/PNG",
+  "method": "The two ends of the gradient behind each card's art, measured on the front, where the stat boxes do not cover it: the median of the most saturated pixels in a band at the top and at the bottom of the art panel. Front and back share the pair; back_top_check is the back's top colour, for comparison. Sampled from the PNGs, so values are approximate, not the design file's swatches.",
+  "cards": [
+    {
+      "card": "Class Dismissed",
+      "folder": "class_dismissed",
+      "back": {
+        "file": "class_dismissed/back.png",
+        "source": "PNG/Class Dismissed/Showdown.Cards.Templates_CLASS DISMISSED - BACK.png"
+      },
+      "front": {
+        "file": "class_dismissed/front.png",
+        "source": "PNG/Class Dismissed/Showdown.Cards.Templates_CLASS DISMISSED - FRONT.png"
+      },
+      "duotone": {
+        "top": "#d6313b",
+        "bottom": "#105b3c"
+      },
+      "back_top_check": "#e82b34"
+    },
+    {
+      "card": "Golf",
+      "folder": "golf",
+      "back": {
+        "file": "golf/back.png",
+        "source": "PNG/Golf/Showdown.Cards.Templates_GOLF - BACK.png"
+      },
+      "front": {
+        "file": "golf/front.png",
+        "source": "PNG/Golf/Showdown.Cards.Templates_GOLF - FRONT.png"
+      },
+      "duotone": {
+        "top": "#0e4e36",
+        "bottom": "#b5c633"
+      },
+      "back_top_check": "#0e4f36"
+    },
+    {
+      "card": "Grab n Go",
+      "folder": "grab_n_go",
+      "back": {
+        "file": "grab_n_go/back.png",
+        "source": "PNG/Grab n Go/Showdown.Cards.Templates_GRAB N GO - BACK.png"
+      },
+      "front": {
+        "file": "grab_n_go/front.png",
+        "source": "PNG/Grab n Go/Showdown.Cards.Templates_GRAB N GO - FRONT.png"
+      },
+      "duotone": {
+        "top": "#00ad6c",
+        "bottom": "#3480a2"
+      },
+      "back_top_check": "#00ad70"
+    },
+    {
+      "card": "Hoops There It Is",
+      "folder": "hoops_there_it_is",
+      "back": {
+        "file": "hoops_there_it_is/back.png",
+        "source": "PNG/Hoops there it is/Showdown.Cards.Templates_HOOPS THERE IT IS - BACK.png"
+      },
+      "front": {
+        "file": "hoops_there_it_is/front.png",
+        "source": "PNG/Hoops there it is/Showdown.Cards.Templates_HOOPS THERE IT IS - FRONT.png"
+      },
+      "duotone": {
+        "top": "#ca70ab",
+        "bottom": "#3eaa8a"
+      },
+      "back_top_check": "#d576ae"
+    },
+    {
+      "card": "Kids",
+      "folder": "kids",
+      "back": {
+        "file": "kids/back.png",
+        "source": "PNG/Kids/Showdown.Cards.Templates_KIDS - BACK.png"
+      },
+      "front": {
+        "file": "kids/front.png",
+        "source": "PNG/Kids/Showdown.Cards.Templates_KIDS - FRONT.png"
+      },
+      "duotone": {
+        "top": "#d3db2c",
+        "bottom": "#09b779"
+      },
+      "back_top_check": "#d4db2b"
+    },
+    {
+      "card": "Loser",
+      "folder": "loser",
+      "back": {
+        "file": "loser/back.png",
+        "source": "PNG/Loser/Showdown.Cards.Templates_LOSER - BACK.png"
+      },
+      "front": {
+        "file": "loser/front.png",
+        "source": "PNG/Loser/Showdown.Cards.Templates_LOSER - FRONT.png"
+      },
+      "duotone": {
+        "top": "#19242d",
+        "bottom": "#b8313f"
+      },
+      "back_top_check": "#1a2830"
+    },
+    {
+      "card": "Mid Range",
+      "folder": "mid_range",
+      "back": {
+        "file": "mid_range/back.png",
+        "source": "PNG/Mid Range/Showdown.Cards.Templates_MID RANGE - BACK.png"
+      },
+      "front": {
+        "file": "mid_range/front.png",
+        "source": "PNG/Mid Range/Showdown.Cards.Templates_MID RANGE - FRONT.png"
+      },
+      "duotone": {
+        "top": "#cb6aa1",
+        "bottom": "#552024"
+      },
+      "back_top_check": "#d472ab"
+    },
+    {
+      "card": "Pop Fiction",
+      "folder": "pop_fiction",
+      "back": {
+        "file": "pop_fiction/back.png",
+        "source": "PNG/Pop Fiction/Showdown.Cards.Templates_POP FICTION - Back.png"
+      },
+      "front": {
+        "file": "pop_fiction/front.png",
+        "source": "PNG/Pop Fiction/Showdown.Cards.Templates_POP FICTION - FRONT.png"
+      },
+      "duotone": {
+        "top": "#ea2e3b",
+        "bottom": "#86252c"
+      },
+      "back_top_check": "#ed2f3c"
+    },
+    {
+      "card": "Pour Decisions",
+      "folder": "pour_decisions",
+      "back": {
+        "file": "pour_decisions/back.png",
+        "source": "PNG/Pour Decisions/Showdown.Cards.Templates_POUR DECISIONS - BACK.png"
+      },
+      "front": {
+        "file": "pour_decisions/front.png",
+        "source": "PNG/Pour Decisions/Showdown.Cards.Templates_POUR DECISIONS - FRONT.png"
+      },
+      "duotone": {
+        "top": "#283c85",
+        "bottom": "#7f67a3"
+      },
+      "back_top_check": "#405eb1"
+    },
+    {
+      "card": "Punchline",
+      "folder": "punchline",
+      "back": {
+        "file": "punchline/back.png",
+        "source": "PNG/Punchline/Showdown.Cards.Templates_PUNCHLINE - BACK.png"
+      },
+      "front": {
+        "file": "punchline/front.png",
+        "source": "PNG/Punchline/Showdown.Cards.Templates_PUNCHLINE - FRONT.png"
+      },
+      "duotone": {
+        "top": "#d93244",
+        "bottom": "#5f67a9"
+      },
+      "back_top_check": "#e22b39"
+    },
+    {
+      "card": "Putt Your Luck",
+      "folder": "putt_your_luck",
+      "back": {
+        "file": "putt_your_luck/back.png",
+        "source": "PNG/Putt Your Luck/Showdown.Cards.Templates_PUTT YOUR LUCK - BACK.png"
+      },
+      "front": {
+        "file": "putt_your_luck/front.png",
+        "source": "PNG/Putt Your Luck/Showdown.Cards.Templates_PUTT YOUR LUCK - FRONT.png"
+      },
+      "duotone": {
+        "top": "#d672a9",
+        "bottom": "#ec3847"
+      },
+      "back_top_check": "#d673ab"
+    },
+    {
+      "card": "Rat Pack",
+      "folder": "rat_pack",
+      "back": {
+        "file": "rat_pack/back.png",
+        "source": "PNG/Rat Pack/Showdown.Cards.Templates_RAT PACK - BACK.png"
+      },
+      "front": {
+        "file": "rat_pack/front.png",
+        "source": "PNG/Rat Pack/Showdown.Cards.Templates_RAT PACK - FRONT.png"
+      },
+      "duotone": {
+        "top": "#a4b02b",
+        "bottom": "#183340"
+      },
+      "back_top_check": "#bcc52a"
+    },
+    {
+      "card": "Torque Of The Town",
+      "folder": "torque_of_the_town",
+      "back": {
+        "file": "torque_of_the_town/back.png",
+        "source": "PNG/Torque Of The Town/Showdown.Cards.Templates_TORQUE OF THE TOWN - BACK.png"
+      },
+      "front": {
+        "file": "torque_of_the_town/front.png",
+        "source": "PNG/Torque Of The Town/Showdown.Cards.Templates_TORQUE OF THE TOWN - FRONT.png"
+      },
+      "duotone": {
+        "top": "#314396",
+        "bottom": "#c14462"
+      },
+      "back_top_check": "#3852a5"
+    },
+    {
+      "card": "Winner",
+      "folder": "winner",
+      "back": {
+        "file": "winner/back.png",
+        "source": "PNG/Winner/Showdown.Cards.Templates_WINNER - BACK.png"
+      },
+      "front": {
+        "file": "winner/front.png",
+        "source": "PNG/Winner/Showdown.Cards.Templates_WINNER - FRONT.png"
+      },
+      "duotone": {
+        "top": "#14313a",
+        "bottom": "#059e6f"
+      },
+      "back_top_check": "#142c37"
+    }
+  ]
+}
