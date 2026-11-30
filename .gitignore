@@ -12,3 +12,6 @@ tests/
 __pycache__/
 *.pyc
 .venv/
+
+# Excel lock files
+~$*
