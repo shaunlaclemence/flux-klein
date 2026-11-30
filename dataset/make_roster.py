@@ -34,16 +34,18 @@ TONES = sorted(set(ARGS.tones))
 # Hand-entered columns survive a rebuild: read them from the workbook being replaced, keyed by file name.
 LABEL_INPUT_COLS = (17, 18, 19, 21, 23)    # expected outcome, labeller 1, labeller 2, final Monk, notes
 RESULT_INPUT_COLS = (15, 16, 17)           # review, issues, reviewer
-CARRY = {"Label sheet": {}, "Results": {}}
+COMPOSITE_INPUT_COLS = (14, 15, 16)        # review, issues, reviewer
+CARRY_SHEETS = (("Label sheet", LABEL_INPUT_COLS, 4), ("Results", RESULT_INPUT_COLS, 9),
+                ("Composites", COMPOSITE_INPUT_COLS, 9))
+CARRY = {s: {} for s, _, _ in CARRY_SHEETS}
 if Path(ARGS.out).exists():
     from openpyxl import load_workbook
     try:
         _old = load_workbook(ARGS.out, data_only=True)
-        for _sheet, _cols in (("Label sheet", LABEL_INPUT_COLS), ("Results", RESULT_INPUT_COLS)):
+        for _sheet, _cols, _first in CARRY_SHEETS:
             if _sheet not in _old.sheetnames:
                 continue
             _ws = _old[_sheet]
-            _first = 4 if _sheet == "Label sheet" else 9
             for _row in _ws.iter_rows(min_row=_first, values_only=True):
                 _vals = {c: _row[c - 1] for c in _cols if len(_row) >= c and _row[c - 1] not in (None, "")}
                 if _row[0] and _vals:
@@ -825,6 +827,75 @@ for k, (lab, *fs) in enumerate(summary):
         c = results.cell(row=3 + k, column=j, value=f)
         c.font, c.border = CALC, BOX
 
+# ---- Composites: dev people's baseline and headgear stills swapped into the 4 TKM camera angles
+COMPOSITE_ANGLES = [("low_left", "LL", "low, left"), ("high_left", "HL", "high, left"),
+                    ("low_right", "LR", "low, right"), ("high_right", "HR", "high, right")]
+COMPOSITED = {}
+for cj in PREVIEW_DIR.glob("*/named/composites.json"):
+    for name, info in json.loads(cj.read_text(encoding="utf-8")).items():
+        if name not in COMPOSITED or info["created"] > COMPOSITED[name]["created"]:
+            COMPOSITED[name] = dict(info, named=cj.parent / f"{name}.png")
+comps = wb.create_sheet("Composites", 4)
+comps["A1"] = ("Composites: each dev person's baseline and headgear stills swapped into the 4 TKM camera views "
+               "(iterate.py composite), then the face pass. File names use PF1-<angle> as the camera until TKM "
+               "confirms positions. Yellow columns are for the reviewer and are kept when the workbook is rebuilt.")
+comps["A1"].font = Font(name=F, italic=True, size=10)
+ccols = ["File name", "Person ID", "Pool", "Image", "Headgear", "Camera angle", "Status", "Face pass",
+         "Generated at", "Monk target", "Monk measured", "Shift (measured - target)", "Preview", "Review", "Issues",
+         "Reviewer", "Image file"]
+header(comps, RS_HDR, ccols, [32, 10, 8, 10, 14, 12, 10, 9, 17, 8, 9, 10, 26, 12, 36, 12, 48])
+cr = RS_HDR + 1
+for p in dev:
+    for img in ("Baseline", "Headgear"):
+        for angle, code, label in COMPOSITE_ANGLES:
+            name = f"{p['id']}_PF1-{code}_{image_code(p, img)}_SYN_T01"
+            info = COMPOSITED.get(name)
+            have = bool(info and info["named"].exists())
+            m = MEASURED.get((name, info["named"].parent), {}) if have else {}
+            kept = CARRY["Composites"].get(name, {})
+            vals = [name, p["id"], p["pool"], img, p["head"] if img == "Headgear" else "None", label,
+                    "Generated" if have else "Not yet", ("Yes" if info["face_pass"] else "No") if have else None,
+                    info["created"].replace("T", " ") if have else None, p["band"], m.get("monk_band"),
+                    f'=IF(K{cr}="","",K{cr}-J{cr})', None, kept.get(14), kept.get(15), kept.get(16),
+                    info["named"].resolve().relative_to(PREVIEW_DIR.parent).as_posix() if have else None]
+            for j, v in enumerate(vals, 1):
+                c = comps.cell(row=cr, column=j, value=v)
+                c.font = INPUT if j in COMPOSITE_INPUT_COLS else CALC
+                c.border, c.alignment = BOX, TOP
+                if j in COMPOSITE_INPUT_COLS:
+                    c.fill = FILL_ME
+            if have:
+                thumb = PILImage.open(info["named"]).convert("RGB")
+                thumb.thumbnail((140, 105))
+                buf = BytesIO()
+                thumb.save(buf, "JPEG", quality=85)
+                xl = XLImage(buf)
+                xl.width, xl.height = thumb.size
+                comps.add_image(xl, f"M{cr}")
+            comps.row_dimensions[cr].height = 82
+            cr += 1
+CLAST = cr - 1
+comps.freeze_panes = f"B{RS_HDR + 1}"
+comps.auto_filter.ref = f"A{RS_HDR}:Q{CLAST}"
+dv(comps, '"Pass,Regenerate,Fail"', f"N{RS_HDR + 1}:N{CLAST}")
+CE = lambda col: f"${col}${RS_HDR + 1}:${col}${CLAST}"
+for j, h in enumerate(["", "All", "Baseline", "Headgear"], 1):
+    c = comps.cell(row=2, column=j, value=h)
+    c.font, c.fill = HDR_FONT, HDR_FILL
+for k, lab in enumerate(["Generated", "Planned", "Face pass applied", "Reviewed: pass", "Reviewed: regenerate / fail"]):
+    srow = 3 + k
+    comps.cell(row=srow, column=1, value=lab).font = Font(name=F, bold=True, size=10)
+    for j, img in ((2, None), (3, "Baseline"), (4, "Headgear")):
+        by = f',{CE("D")},"{img}"' if img else ""
+        f = {"Generated": f'=COUNTIFS({CE("G")},"Generated"{by})',
+             "Planned": f'=COUNTIFS({CE("A")},"<>"{by})',
+             "Face pass applied": f'=COUNTIFS({CE("H")},"Yes"{by})',
+             "Reviewed: pass": f'=COUNTIFS({CE("N")},"Pass"{by})',
+             "Reviewed: regenerate / fail": f'=COUNTIFS({CE("N")},"Regenerate"{by})+COUNTIFS({CE("N")},"Fail"{by})',
+             }[lab]
+        c = comps.cell(row=srow, column=j, value=f)
+        c.font, c.border = CALC, BOX
+
 # ---- Coverage
 cov["A1"] ="Checks the Roster against the doc's section 5.2 requirements. Everything here is a formula; it updates when the Roster changes."
 cov["A1"].font = Font(name=F, italic=True, size=10)
@@ -1010,7 +1081,7 @@ for i, (t, fnt) in enumerate(lines, 1):
     c.alignment = Alignment(wrap_text=True, vertical="top")
 readme.column_dimensions["A"].width = 130
 
-for ws in (readme, roster, labels, results, cov, codes):
+for ws in (readme, roster, labels, results, comps, cov, codes):
     ws.sheet_view.showGridLines = ws is not readme and True
 wb.save(OUT)
 print("saved", OUT)

@@ -577,38 +577,126 @@ def cmd_facefix(args):
         sys.exit(f"No swapped images in round {args.round} match --player/--shot.")
     gen = Generator(args.offload)
     for r in records:
-        player = get_player(plan, r["player"])
-        photo = HERE / r["image"]
-        identity = HERE / r["refs"][-1]          # the portrait the swap used
-        face = find_face(photo)
-        if not face:
-            print(f"  {r['player']} {r['shot']}: no face found, skipped")
-            continue
-        cx, cy, fs = face
-        with Image.open(photo) as im:
-            pw, ph = im.size
-        side = min(int(fs * args.context), pw, ph)
-        left = int(min(max(cx - side / 2, 0), pw - side))
-        top = int(min(max(cy - side * 0.45, 0), ph - side))   # a little more room below for the neck
-        crop = RUNS / args.round / "_refs" / f"face_{photo.stem}_{r['player']}_{r['shot']}_{side}.png"
-        if not crop.exists():
-            crop.parent.mkdir(parents=True, exist_ok=True)
-            with Image.open(photo) as im:
-                im.convert("RGB").crop((left, top, left + side, top + side)).resize(
-                    (args.size, args.size), Image.Resampling.LANCZOS).save(crop)
-        print(f"  {r['player']} {r['shot']}: face {fs:.0f} px, redrawing a {side} px crop at {args.size} px")
-        redrawn = make_image(gen, plan, args.round, player, f"{r['shot']}_face", f"{r['variant']}", template,
-                             args.seed, [crop, identity], args.size, args.size, d["steps"], d["guidance"])
-        out = photo.with_name(f"{photo.stem}_f{redrawn.stem.split('_')[1]}_l{round(args.light * 100)}.png")
-        if out.exists():
-            continue
-        if not paste_face(photo, redrawn, (left, top, side), face, out, args.light):
-            continue
-        rec = dict(r, variant=f"{r['variant']}f", image=rel(out), refs=[rel(photo), rel(redrawn)],
-                   created=dt.datetime.now().isoformat(timespec="seconds"), face_box=[left, top, side])
-        append_manifest(args.round, rec)
-        print(f"    saved {rel(out)}", flush=True)
+        face_pass(gen, d, template, args.round, get_player(plan, r["player"]), r, args.seed, args.size,
+                  args.light, args.context)
     print(f"Contact sheet: {build_sheet(args.round)}")
+
+
+def face_pass(gen, d, template, round_name, player, r, seed, size=1024, light=0.6, context=6.0):
+    """Redraw the face of manifest record r's swapped photo from the identity it used, then blend it back.
+    Returns the face-passed image's path, or None if no face was found or the redraw didn't line up."""
+    from PIL import Image
+
+    photo = HERE / r["image"]
+    identity = HERE / r["refs"][-1]          # the identity image the swap used
+    face = find_face(photo)
+    if not face:
+        print(f"  {r['player']} {r['shot']}: no face found, skipped")
+        return None
+    cx, cy, fs = face
+    with Image.open(photo) as im:
+        pw, ph = im.size
+    side = min(int(fs * context), pw, ph)
+    left = int(min(max(cx - side / 2, 0), pw - side))
+    top = int(min(max(cy - side * 0.45, 0), ph - side))   # a little more room below for the neck
+    crop = RUNS / round_name / "_refs" / f"face_{photo.stem}_{r['player']}_{r['shot']}_{side}.png"
+    if not crop.exists():
+        crop.parent.mkdir(parents=True, exist_ok=True)
+        with Image.open(photo) as im:
+            im.convert("RGB").crop((left, top, left + side, top + side)).resize(
+                (size, size), Image.Resampling.LANCZOS).save(crop)
+    print(f"  {r['player']} {r['shot']}: face {fs:.0f} px, redrawing a {side} px crop at {size} px")
+    redrawn = make_image(gen, {}, round_name, player, f"{r['shot']}_face", f"{r['variant']}", template,
+                         seed, [crop, identity], size, size, d["steps"], d["guidance"])
+    out = photo.with_name(f"{photo.stem}_f{redrawn.stem.split('_')[1]}_l{round(light * 100)}.png")
+    if out.exists():
+        return out
+    if not paste_face(photo, redrawn, (left, top, side), face, out, light):
+        return None
+    rec = dict(r, variant=f"{r['variant']}f", image=rel(out), refs=[rel(photo), rel(redrawn)],
+               created=dt.datetime.now().isoformat(timespec="seconds"), face_box=[left, top, side])
+    append_manifest(round_name, rec)
+    print(f"    saved {rel(out)}", flush=True)
+    return out
+
+
+# ---------- roster people composited into the real cabinet camera views ----------
+
+# One neutral TKM photo per camera angle, with the code used in file names (PF1 = placeholder camera).
+COMPOSITE_ANGLES = {
+    "low_left": ("LL", "with_person/neutral/low_left/IMG_0627.png"),
+    "high_left": ("HL", "with_person/neutral/high_left/IMG_0629.png"),
+    "low_right": ("LR", "with_person/neutral/low_right/IMG_0622.png"),
+    "high_right": ("HR", "with_person/neutral/high_right/IMG_0626.png"),
+}
+
+
+def cmd_composite(args):
+    """Swap roster people into the 4 TKM camera views (Prompt C's job), then run the face pass on each."""
+    plan = read_json(PLAN_PATH, None)
+    cfg = plan["swap"]
+    base = cfg["variants"]["neutral"][6]["prompt"]          # the promoted neutral swap prompt
+    face_template = cfg["face_fix"]
+    d = plan["defaults"]
+    photos = HERE / cfg["photos"]
+    people = read_roster(HERE / args.roster)
+    unknown = [p for p in args.person if p not in people]
+    if unknown:
+        sys.exit(f"Not in the roster: {', '.join(unknown)}")
+    angles = args.angle or list(COMPOSITE_ANGLES)
+    images = [{"baseline": "Baseline", "headgear": "Headgear", "accessory": "Accessory"}[i] for i in args.images]
+    gen = Generator(args.offload)
+    named = RUNS / args.round / "named"
+    log_path = named / "composites.json"
+    for pid in args.person:
+        p = people[pid]
+        if p["pool"] == "golden" and not args.allow_golden:
+            sys.exit(f"{pid} is in the golden pool and must stay out of tuning.")
+        word = {"Female": "woman", "Male": "man"}[p["gender"]]
+        player = {"id": pid, "pool": p["pool"], "monk_tone_target": p["monk_tone_target"],
+                  "person": f"a {p['years']}-year-old {p['heritage']} {word} with {p['skin']}, {p['hair']}",
+                  "outfit": p["top"],
+                  "intended_identity": f"{p['years']} {p['heritage']} {word}, Monk {p['monk_tone_target']}"}
+        seed = args.seed if args.seed is not None else int(p["seed"] or 1)
+        for img in images:
+            info = p["images"][img]
+            stills = sorted(RUNS.glob(f"*/named/{info['file']}.png"), key=lambda f: f.stat().st_mtime)
+            if not stills:
+                print(f"  {pid} {img}: no still yet ({info['file']}), skipped")
+                continue
+            prompt = base
+            if img == "Headgear":
+                item = p["head"].lower()
+                prompt = prompt.replace("the same clothes as in image 2.",
+                                        f"the same clothes as in image 2, and the same {item} as in image 2, worn "
+                                        f"exactly the same way and kept clearly visible.")
+            elif img == "Accessory":
+                item = p["acc"].lower()
+                prompt = prompt.replace("the same clothes as in image 2.",
+                                        f"the same clothes as in image 2, and the same {item} as in image 2, "
+                                        f"kept clearly visible.")
+            for angle in angles:
+                code, photo = COMPOSITE_ANGLES[angle]
+                scene = cached_ref(args.round, photos / photo, (args.size, args.size))
+                from PIL import Image
+                with Image.open(scene) as im:
+                    w, h = (max(16, round(v / 16) * 16) for v in im.size)
+                shot = f"{angle}_{info['code'].lower()}"
+                raw = make_image(gen, {}, args.round, player, shot, "C", prompt, seed, [scene, stills[-1]],
+                                 w, h, d["steps"], d["guidance"])
+                rec = next((r for r in reversed(read_manifest(args.round)) if r["image"] == rel(raw)), None)
+                final = face_pass(gen, d, face_template, args.round, player, rec, seed) if rec and args.face_pass \
+                    else None
+                name = f"{pid}_PF1-{code}_{info['code']}_SYN_T01"
+                named.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(final or raw, named / f"{name}.png")
+                save_measurement(named / f"{name}.png")
+                log = read_json(log_path, {})
+                log[name] = {"person": pid, "image": img, "angle": angle, "still": rel(stills[-1]),
+                             "raw": rel(raw), "final": rel(final or raw), "face_pass": bool(final),
+                             "seed": seed, "created": dt.datetime.now().isoformat(timespec="seconds")}
+                write_json(log_path, log)
+    print(f"Named copies: {rel(named)}\nContact sheet: {build_sheet(args.round)}")
 
 
 # ---------- the person drawn into the reference pose illustrations ----------
@@ -727,7 +815,8 @@ def read_roster(path):
         people[row[0]] = {"id": row[0], "pool": "golden" if row[1] == "Golden" else "development",
                           "monk_tone_target": row[3], "gender": row[5], "age": row[6], "heritage": row[7],
                           "height": row[10], "years": row[18] if len(row) > 18 else None,
-                          "seed": row[19] if len(row) > 19 else None, "images": {}}
+                          "seed": row[19] if len(row) > 19 else None, "skin": row[4], "hair": row[8],
+                          "top": row[9], "acc": row[11], "head": row[12], "images": {}}
     for row in wb["Label sheet"].iter_rows(min_row=4, values_only=True):
         if row[1] in people:
             people[row[1]]["images"][row[4]] = {"file": row[0], "code": row[5], "prompt": row[13]}
@@ -1036,7 +1125,22 @@ def main():
     ro.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
     ro.set_defaults(func=cmd_roster)
 
-    sk = sub.add_parser("skin", help="measure roster baselines' skin tone against the Monk swatches")
+    co = sub.add_parser("composite", help="swap roster people into the 4 TKM camera views, with the face pass")
+    co.add_argument("--round", required=True)
+    co.add_argument("--person", required=True, action="append", help="person IDs from the roster (repeatable)")
+    co.add_argument("--images", nargs="+", default=["baseline", "headgear"],
+                    choices=["baseline", "headgear", "accessory"],
+                    help="which of each person's stills to composite (default: baseline headgear)")
+    co.add_argument("--angle", action="append", choices=list(COMPOSITE_ANGLES), help="limit to these angles")
+    co.add_argument("--seed", type=int, help="default: each person's Image seed from the roster")
+    co.add_argument("--size", type=int, default=1024, help="long edge of the composite (default 1024)")
+    co.add_argument("--no-face-pass", dest="face_pass", action="store_false", help="skip the face pass")
+    co.add_argument("--roster", default="dataset/EME Persons Dataset.xlsx")
+    co.add_argument("--offload", choices=["auto", "sequential", "model", "none"], default="auto")
+    co.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
+    co.set_defaults(func=cmd_composite)
+
+    sk = sub.add_parser("skin",help="measure roster baselines' skin tone against the Monk swatches")
     sk.add_argument("--person", action="append", help="person IDs (default: everyone in the roster)")
     sk.add_argument("--round", help="only look in this round (default: newest baseline in any round)")
     sk.add_argument("--roster", default="dataset/EME Persons Dataset.xlsx")
