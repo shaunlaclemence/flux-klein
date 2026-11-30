@@ -601,8 +601,40 @@ v = DataValidation(type="whole", operator="between", formula1="18", formula2="80
 roster.add_data_validation(v)
 v.add(f"S{first}:S{last}")
 
-# Preview: a thumbnail of each person's newest generated baseline, if there is one yet.
-PREVIEW_COL, THUMB = 21, (160, 90)
+# Previews are full-resolution images, shown at their real pixel size unless that's taller than Excel's
+# maximum row height (409 pt, about 545 px). Then they're shown as large as a row allows; Format Picture >
+# Size > Reset shows them at 100%.
+MAX_ROW_PX = 545
+
+
+def place_image(ws, path, cell):
+    """Embed the image at full resolution in cell, sized to fit one row; return its shown (width, height) px."""
+    im = PILImage.open(path).convert("RGB")
+    buf = BytesIO()
+    im.save(buf, "JPEG", quality=88)
+    xl = XLImage(buf)
+    scale = min(1.0, MAX_ROW_PX / im.height)
+    xl.width, xl.height = round(im.width * scale), round(im.height * scale)
+    ws.add_image(xl, cell)
+    return xl.width, xl.height
+
+
+def fit_row(ws, row, shown, col_letter):
+    """Make a row tall enough, and a column wide enough, for an image shown at shown=(w, h) px."""
+    ws.row_dimensions[row].height = max(ws.row_dimensions[row].height or 15, shown[1] * 0.75 + 4)
+    width = shown[0] / 7 + 2
+    if (ws.column_dimensions[col_letter].width or 0) < width:
+        ws.column_dimensions[col_letter].width = width
+
+
+def link(cell, rel_path):
+    """Make a cell holding a repo-relative image path open that image (the workbook sits in dataset/)."""
+    cell.hyperlink = "../" + rel_path
+    cell.font = Font(name=F, size=10, color="0563C1", underline="single")
+
+
+# Preview: each person's newest generated baseline, if there is one yet.
+PREVIEW_COL = 21
 header_cell = roster.cell(row=RH, column=PREVIEW_COL, value="Preview (baseline)")
 header_cell.font, header_cell.fill, header_cell.border = HDR_FONT, HDR_FILL, BOX
 header_cell.alignment = Alignment(wrap_text=True, vertical="center")
@@ -619,13 +651,7 @@ for i, p in enumerate(ALL):
     found = sorted(PREVIEW_DIR.glob(f"*/named/{p['id']}_*_BASE_*.png"), key=lambda f: f.stat().st_mtime)
     if not found:
         continue
-    thumb = PILImage.open(found[-1]).convert("RGB")
-    thumb.thumbnail(THUMB)
-    buf = BytesIO()
-    thumb.save(buf, "JPEG", quality=85)
-    img = XLImage(buf)
-    img.width, img.height = thumb.size
-    roster.add_image(img, cell.coordinate)
+    fit_row(roster, rr, place_image(roster, found[-1], cell.coordinate), get_column_letter(PREVIEW_COL))
     previews += 1
 print(f"previews: {previews}")
 roster.cell(row=RH, column=16).comment = Comment(
@@ -786,15 +812,10 @@ for p in ALL:
                 c.fill = FILL_ME
             elif p["pool"] == "Golden":
                 c.fill = GOLD_FILL
-        if named:
-            thumb = PILImage.open(named[-1]).convert("RGB")
-            thumb.thumbnail((128, 72))
-            buf = BytesIO()
-            thumb.save(buf, "JPEG", quality=85)
-            xl = XLImage(buf)
-            xl.width, xl.height = thumb.size
-            results.add_image(xl, f"N{rr}")
         results.row_dimensions[rr].height = 56
+        if named:
+            fit_row(results, rr, place_image(results, named[-1], f"N{rr}"), "N")
+            link(results.cell(row=rr, column=18), vals[17])
         rr += 1
 RLAST = rr - 1
 results.freeze_panes = f"B{RS_HDR + 1}"
@@ -864,15 +885,10 @@ for p in dev:
                 c.border, c.alignment = BOX, TOP
                 if j in COMPOSITE_INPUT_COLS:
                     c.fill = FILL_ME
-            if have:
-                thumb = PILImage.open(info["named"]).convert("RGB")
-                thumb.thumbnail((140, 105))
-                buf = BytesIO()
-                thumb.save(buf, "JPEG", quality=85)
-                xl = XLImage(buf)
-                xl.width, xl.height = thumb.size
-                comps.add_image(xl, f"M{cr}")
             comps.row_dimensions[cr].height = 82
+            if have:
+                fit_row(comps, cr, place_image(comps, info["named"], f"M{cr}"), "M")
+                link(comps.cell(row=cr, column=17), vals[16])
             cr += 1
 CLAST = cr - 1
 comps.freeze_panes = f"B{RS_HDR + 1}"

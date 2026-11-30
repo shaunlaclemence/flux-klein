@@ -504,6 +504,29 @@ def find_face(path):
     return median([g[0] for g in group]), median([g[1] for g in group]), median([g[2] for g in group])
 
 
+def find_face_near(path, expect):
+    """(cx, cy, size) of the face nearest an expected (cx, cy, size), or None. For the face-pass redraw, where the
+    face should stay where the crop put it. Looks at the image and a contrast-equalised copy (CLAHE): the plain
+    detectors missed very dark faces (Monk 10) in the redraws, and voting let stray boxes win."""
+    import cv2
+
+    grey = cv2.cvtColor(cv2.imread(str(path)), cv2.COLOR_BGR2GRAY)
+    boosted = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8)).apply(grey)
+    root = cv2.data.haarcascades
+    ex, ey, es = expect
+    found = []
+    for name in ("haarcascade_frontalface_default.xml", "haarcascade_frontalface_alt2.xml"):
+        for g in (grey, boosted):
+            for x, y, w, h in cv2.CascadeClassifier(root + name).detectMultiScale(g, 1.08, 4, minSize=(36, 36)):
+                cx, cy = x + w / 2, y + h / 2
+                if abs(cx - ex) < 0.5 * es and abs(cy - ey) < 0.5 * es and 0.6 < w / es < 1.6:
+                    found.append((cx, cy, w))
+    if not found:
+        return None
+    median = lambda vals: sorted(vals)[len(vals) // 2]
+    return median([f[0] for f in found]), median([f[1] for f in found]), median([f[2] for f in found])
+
+
 def paste_face(photo_path, face_path, box, face, out_path, light=0.6):
     """Shrink the redrawn crop back into the photo inside a soft oval around the face, with the
     colour matched to the original so the skin tone does not shift. The redraw is first scaled and
@@ -517,7 +540,7 @@ def paste_face(photo_path, face_path, box, face, out_path, light=0.6):
     cx, cy, fs = face[0] - left, face[1] - top, face[2]
     redraw = Image.open(face_path).convert("RGB")
     k = side / redraw.width
-    found = find_face(face_path)
+    found = find_face_near(face_path, (cx / k, cy / k, fs / k))
     if not found:
         print("    no face found in the redraw; not used")
         return False
