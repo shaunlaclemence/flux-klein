@@ -34,11 +34,12 @@ From `Persona Card Templates_2026-11-24.zip` (Swingers Persona Card Templates):
 `dataset/synthetic_people_roster.xlsx` is the roster for the first test set in the EME AI testing doc (section 5.2): 60 fictional adults, 40 dev and 20 golden, balanced across Monk band, height, accessory, headgear, expression, gender and age. Its label sheet has one row per image (300: baseline, accessory, headgear and two expressions per person) with the file name and prompts, and its coverage sheet checks the counts. `dataset/make_roster.py` rebuilds it with a fixed seed:
 
 ```powershell
-python dataset/make_roster.py dataset/synthetic_people_roster.xlsx
+python dataset/make_roster.py dataset/synthetic_people_roster.xlsx --tones 1 5 10
 ```
 
 Open the result in Excel once and save it, so the formulas get their values.
 
+- **Current scope: Monk bands 1, 5 and 10 only (`--tones 1 5 10`).** That gives 18 people (12 dev, 4 per band; 6 golden, 2 per band) and 90 images. They are the same people, with the same IDs, as in the full 60-person roster for those bands. Ages and variants are rebalanced for the smaller pools, and anyone whose baseline is already generated keeps everything that shapes it. At this size the golden pool is below the doc's minimums, which the coverage sheet marks "Below doc minimum". Leave out `--tones` for the full 60.
 - `--seed N` builds a different roster; the same seed always rebuilds the same people.
 - Each person has an exact age, with visible age cues in the prompt from 30 up (the cues are on the Codes sheet), and their own image seed.
 - No two people in a pool share a hairstyle, and no two of the same gender in a Monk band share a heritage.

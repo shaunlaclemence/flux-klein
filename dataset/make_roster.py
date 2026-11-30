@@ -20,8 +20,14 @@ ap.add_argument("--seed", type=int, default=20261126,
                 help="roster seed: the same seed rebuilds the same people; change it for a different roster")
 ap.add_argument("--previews", default=str(Path(__file__).resolve().parent.parent / "runs"),
                 help="folder of generation rounds to take preview thumbnails from (default: the repo's runs/)")
+ap.add_argument("--tones", type=int, nargs="+", default=list(range(1, 11)), metavar="BAND",
+                help="keep only these Monk bands, e.g. --tones 1 5 10 (default: all 10). The full roster is built "
+                     "first and then cut down, so the people kept are the same as in the full roster.")
 ARGS = ap.parse_args()
 PREVIEW_DIR = Path(ARGS.previews)
+TONES = sorted(set(ARGS.tones))
+if not TONES or not set(TONES) <= set(range(1, 11)):
+    ap.error("--tones takes Monk bands 1 to 10")
 OUT = ARGS.out
 SEED = ARGS.seed
 AGE_RANGE = {"18-29": (19, 29), "30-44": (30, 44), "45-59": (45, 59), "60+": (60, 75)}
@@ -290,18 +296,112 @@ for people in (dev, gold):
             tries += 1
         seen.add(hair_key(p["hair"]))
 
+HEAD_ORDER = ["Cap forwards", "Headphones", "Cap backwards", "Beanie", "Hijab", "Turban"]
+# More heritages where the hijab or turban is commonly worn, so two wearers in a band don't need the same one.
+# Used only by the fix-up below, which has its own random stream, so the earlier choices stay as they were.
+HEADWEAR_EXTRA = {
+    2: (["Albanian"], []), 3: ([], ["Kurdish"]), 4: ([], ["Afghan"]), 5: ([], ["Afghan"]), 6: ([], ["Pashtun"]),
+    7: (["Pakistani"], ["Punjabi Sikh"]), 8: ([], ["Hausa Nigerian"]), 9: (["Sudanese"], ["Sudanese"]),
+    10: (["Somali"], ["Sudanese"]),
+}
+
+
+def heritage_pick(p):
+    gen, hij, tur = HERITAGE[p["band"]]
+    xh, xt = HEADWEAR_EXTRA.get(p["band"], ([], []))
+    if p["head"] == "Hijab" and hij:
+        return hij + xh
+    if p["head"] == "Turban" and tur:
+        return tur + xt
+    return gen
+
+
+def fix_headwear_heritage(people, rng, keep=()):
+    """A hijab or turban wearer whose heritage came from the general list (because a band's headwear heritages
+    were taken) gets one where it's commonly worn, avoiding repeats within the band and gender."""
+    for p in people:
+        pick = heritage_pick(p)
+        if p["id"] in keep or p["head"] not in ("Hijab", "Turban") or p["heritage"] in pick:
+            continue
+        taken = {q["heritage"] for q in people if q is not p and q["band"] == p["band"] and q["gender"] == p["gender"]}
+        p["heritage"] = rng.choice([h for h in pick if h not in taken] or pick)
+
+
+rng4 = random.Random(SEED + 3)
+for people in (dev, gold):
+    fix_headwear_heritage(people, rng4)
+
+
+def has_baseline(p):
+    return any(PREVIEW_DIR.glob(f"*/named/{p['id']}_*_BASE_*.png"))
+
+
+# ---------------------------------------------------------------- reduced scope: keep only some Monk bands
+# The full roster above is cut to the chosen bands, keeping each person's ID. Then the counts are rebalanced for
+# the smaller pools. Anyone whose baseline is already generated keeps everything that shapes that image (age,
+# heritage, hair, top, seed); only their not-yet-made variants (accessory, headgear, expressions) may change.
+LOCKED = set()
+if TONES != list(range(1, 11)):
+    dev = [p for p in dev if p["band"] in TONES]
+    gold = [p for p in gold if p["band"] in TONES]
+    LOCKED = {p["id"] for p in dev + gold if has_baseline(p)}
+    rng3 = random.Random(SEED + 2)
+    for people in (dev, gold):
+        n = len(people)
+        free = [p for p in people if p["id"] not in LOCKED]
+        # Golden keeps 2 people per band: give each band 2 different heights, spread as evenly as possible.
+        for k, band in enumerate(TONES):
+            grp = [p for p in people if p["band"] == band]
+            if len(grp) == 2 and not any(p["id"] in LOCKED for p in grp):
+                grp[0]["height"], grp[1]["height"] = HEIGHTS[(2 * k) % 4], HEIGHTS[(2 * k + 1) % 4]
+        # Age bands as even as possible; the extra places go to the bands that already have the most people.
+        have = Counter(p["age"] for p in people)
+        target = quota(AGES, n, sorted(AGES, key=lambda a: -have[a]))
+        while True:
+            over = [a for a in AGES if have[a] > target[a]]
+            under = [a for a in AGES if have[a] < target[a]]
+            movable = [p for p in free if p["age"] in over]
+            if not over or not under or not movable:
+                break
+            p, new = rng3.choice(movable), under[0]
+            have[p["age"]] -= 1
+            have[new] += 1
+            p["age"], p["years"] = new, rng3.randint(*AGE_RANGE[new])
+            p["hair"] = hair_for(rng3, p["gender"], p["age"], p["band"])   # e.g. grey from 60 up
+        seen = set()
+        for p in sorted(people, key=lambda p: p["id"] not in LOCKED):   # locked people keep their hair
+            while hair_key(p["hair"]) in seen and p["id"] not in LOCKED:
+                p["hair"] = hair_for(rng3, p["gender"], p["age"], p["band"])
+            seen.add(hair_key(p["hair"]))
+        # Variants: exact quotas over the smaller pool.
+        assign(people, ACC_L, quota(ACC_L, n, ACC_L), acc_ok, "acc", rng3)
+        assign(people, HEAD_L, quota(HEAD_L, n, HEAD_ORDER), head_ok, "head", rng3)
+        slots = [EXP_L[i % 6] for i in range(2 * n)]
+        order = list(range(n))
+        rng3.shuffle(order)
+        for slot_i, pi in enumerate(order):
+            a, b = slots[slot_i], slots[slot_i + n]
+            if a == b:   # can happen when n is a multiple of 6
+                b = EXP_L[(EXP_L.index(b) + 1) % 6]
+            people[pi]["exp1"], people[pi]["exp2"] = a, b
+        # Headgear may have moved, so hijab and turban wearers get a heritage where it's commonly worn.
+        fix_headwear_heritage(people, rng3, keep=LOCKED)
+    ALL = dev + gold
+
 # ---------------------------------------------------------------- python-side checks (also re-checked by formulas)
-for people, n, mins in ((dev, 40, None), (gold, 20, {"h": 4, "a": 2, "hd": 2, "e": 3})):
-    assert len(people) == n
-    assert all(c == n // 10 for c in Counter(p["band"] for p in people).values())
-    if mins:
+PER_BAND = {"Dev": len(dev) // len(TONES), "Golden": len(gold) // len(TONES)}
+for people, mins in ((dev, None), (gold, {"h": 4, "a": 2, "hd": 2, "e": 3})):
+    assert all(c == len(people) // len(TONES) for c in Counter(p["band"] for p in people).values())
+    if mins and len(TONES) == 10:   # the doc's golden minimums only hold for the full roster
         assert min(Counter(p["height"] for p in people).values()) >= mins["h"]
         assert min(Counter(p["acc"] for p in people).values()) >= mins["a"]
         assert min(Counter(p["head"] for p in people).values()) >= mins["hd"]
         ec = Counter([p["exp1"] for p in people] + [p["exp2"] for p in people])
         assert len(ec) == 6 and min(ec.values()) >= mins["e"]
     assert all(p["exp1"] != p["exp2"] for p in people)
-assert len({p["id"] for p in ALL}) == 60
+    assert all(acc_ok(p, p["acc"]) and head_ok(p, p["head"]) for p in people)
+assert len({p["id"] for p in ALL}) == len(ALL)
+N_DEV, N_GOLD = len(dev), len(gold)
 
 # ---------------------------------------------------------------- workbook
 F = "Arial"
@@ -611,7 +711,8 @@ def section(title, items, col_letters, dev_target, gold_target, gold_min, note):
             c = cov.cell(row=crow, column=col_i, value=val)
             c.font = INPUT
         res = cov.cell(row=crow, column=7,
-                       value=f'=IF(AND(B{crow}=C{crow},D{crow}=E{crow},D{crow}>=F{crow}),"OK","Check")')
+                       value=f'=IF(AND(B{crow}=C{crow},D{crow}=E{crow}),IF(D{crow}>=F{crow},"OK",'
+                             f'"Below doc minimum"),"Check")')
         res.font = CALC
         for j in range(1, 8):
             cov.cell(row=crow, column=j).border = BOX
@@ -624,30 +725,35 @@ def section(title, items, col_letters, dev_target, gold_target, gold_min, note):
     crow += 2
 
 
-exp_dev = [14, 14, 13, 13, 13, 13]
-exp_gold = [7, 7, 7, 7, 6, 6]
-section("Monk Skin Tone band (people)", list(range(1, 11)), ["D"], 4, 2, 2,
-        "Doc: dev 4 per band, golden 2 per band.")
-section("Height band (people)", HEIGHTS, ["K"], 10, 5, 4,
+def plan(people, items, *keys):
+    """What the allocation above made, per item: the 'plan' columns the sheet's counts must keep matching."""
+    c = Counter(p[k] for p in people for k in keys)
+    return [c[i] for i in items]
+
+
+section("Monk Skin Tone band (people)", TONES, ["D"], PER_BAND["Dev"], PER_BAND["Golden"], 2,
+        "Doc: dev 4 per band, golden 2 per band."
+        + ("" if len(TONES) == 10 else f" Scope reduced to bands {', '.join(map(str, TONES))}."))
+section("Height band (people)", HEIGHTS, ["K"], plan(dev, HEIGHTS, "height"), plan(gold, HEIGHTS, "height"), 4,
         "Doc: golden each at least 4 times, spread evenly across skin tones (see matrix below). The doc's child band is dropped.")
-section("Accessory (people, one paired variant each)", ACC_L, ["L"], 8, 4, 2,
+section("Accessory (people, one paired variant each)", ACC_L, ["L"], plan(dev, ACC_L, "acc"), plan(gold, ACC_L, "acc"), 2,
         "Doc: golden each at least twice. Full beard goes to men.")
-hd = quota(HEAD_L, 40, ["Cap forwards", "Headphones", "Cap backwards", "Beanie", "Hijab", "Turban"])
-hg = quota(HEAD_L, 20, ["Cap forwards", "Headphones", "Cap backwards", "Beanie", "Hijab", "Turban"])
-section("Headgear (people, one paired variant each)", HEAD_L, ["M"], [hd[h] for h in HEAD_L], [hg[h] for h in HEAD_L], 2,
+section("Headgear (people, one paired variant each)", HEAD_L, ["M"], plan(dev, HEAD_L, "head"), plan(gold, HEAD_L, "head"), 2,
         "Doc: golden each at least twice, including hijab and turban. Hijab goes to women, turban to men.")
-section("Expression (images, two per person)", EXP_L, ["N", "O"], exp_dev, exp_gold, 3,
-        "Doc: golden each at least 3 times; two expression videos per person.")
-section("Gender (people)", ["Female", "Male"], ["F"], 20, 10, 0, "Doc: mix genders in both pools.")
-section("Age band (people)", AGES, ["G"], 10, 5, 0, "Doc: mix age bands in both pools. Adults only: no children in this roster.")
+section("Expression (images, two per person)", EXP_L, ["N", "O"], plan(dev, EXP_L, "exp1", "exp2"),
+        plan(gold, EXP_L, "exp1", "exp2"), 3, "Doc: golden each at least 3 times; two expression videos per person.")
+section("Gender (people)", ["Female", "Male"], ["F"], plan(dev, ["Female", "Male"], "gender"),
+        plan(gold, ["Female", "Male"], "gender"), 0, "Doc: mix genders in both pools.")
+section("Age band (people)", AGES, ["G"], plan(dev, AGES, "age"), plan(gold, AGES, "age"), 0,
+        "Doc: mix age bands in both pools. Adults only: no children in this roster.")
 
 cov.cell(row=crow, column=1, value="Totals").font = Font(name=F, bold=True, size=11)
 crow += 1
 header(cov, crow, ["", "Dev", "Dev plan", "Golden", "Golden plan", "", ""], [26, 8, 9, 9, 10, 12, 12])
 crow += 1
 for lab, fdev, fgold, pd, pg in [
-    ("People", f'=COUNTIF({RP},"Dev")', f'=COUNTIF({RP},"Golden")', 40, 20),
-    ("Generated images (Label sheet)", f'=COUNTIF({LP},"Dev")', f'=COUNTIF({LP},"Golden")', 200, 100),
+    ("People", f'=COUNTIF({RP},"Dev")', f'=COUNTIF({RP},"Golden")', N_DEV, N_GOLD),
+    ("Generated images (Label sheet)", f'=COUNTIF({LP},"Dev")', f'=COUNTIF({LP},"Golden")', N_DEV * 5, N_GOLD * 5),
     ("Empty-position videos (recorded at TKM, not generated)", None, None, 20, 10),
 ]:
     cov.cell(row=crow, column=1, value=lab).font = CALC
@@ -660,7 +766,11 @@ for lab, fdev, fgold, pd, pg in [
     for j in range(1, 8):
         cov.cell(row=crow, column=j).border = BOX
     crow += 1
-cov.cell(row=crow, column=1, value="Doc total: 330 videos (220 dev, 110 golden) = 300 generated + 30 recorded.").font = Font(name=F, italic=True, size=9)
+cov.cell(row=crow, column=1, value=(
+    "Doc total: 330 videos (220 dev, 110 golden) = 300 generated + 30 recorded." if len(TONES) == 10 else
+    f"Reduced scope, Monk bands {', '.join(map(str, TONES))}: {(N_DEV + N_GOLD) * 5} generated images "
+    f"({N_DEV * 5} dev, {N_GOLD * 5} golden). The doc's full plan is 300 generated + 30 recorded."
+)).font = Font(name=F, italic=True, size=9)
 crow += 1
 cov.cell(row=crow, column=1, value="Person IDs unique").font = CALC
 cov.cell(row=crow, column=2, value=f'=IF(SUMPRODUCT(1/COUNTIF({RNG("A")},{RNG("A")}))=ROWS({RNG("A")}),"OK","Duplicate IDs")').font = CALC
@@ -683,16 +793,18 @@ crow += 2
 for pool in ("Dev", "Golden"):
     cov.cell(row=crow, column=1, value=f"{pool}: height band x Monk band (people)").font = Font(name=F, bold=True, size=11)
     crow += 1
-    header(cov, crow, ["Height \\ Monk"] + [str(b) for b in range(1, 11)] + ["Total"],
-           [26] + [8] * 6 + [8] * 5)
+    header(cov, crow, ["Height \\ Monk"] + [str(b) for b in TONES] + ["Total"],
+           [26] + [8] * (len(TONES) + 1))
     crow += 1
     for h in HEIGHTS:
         cov.cell(row=crow, column=1, value=h).font = CALC
-        for b in range(1, 11):
-            cov.cell(row=crow, column=1 + b,
+        for k, b in enumerate(TONES):
+            cov.cell(row=crow, column=2 + k,
                      value=f'=COUNTIFS({RP},"{pool}",{RNG("K")},$A{crow},{RNG("D")},{b})').font = CALC
-            cov.cell(row=crow, column=1 + b).border = BOX
-        cov.cell(row=crow, column=12, value=f"=SUM(B{crow}:K{crow})").font = Font(name=F, bold=True, size=10)
+            cov.cell(row=crow, column=2 + k).border = BOX
+        end = get_column_letter(1 + len(TONES))
+        cov.cell(row=crow, column=2 + len(TONES),
+                 value=f"=SUM(B{crow}:{end}{crow})").font = Font(name=F, bold=True, size=10)
         crow += 1
     crow += 1
 for col in range(8, 13):
@@ -705,13 +817,22 @@ lines = [
     ("Built from 'EME AI Testing Track: Development and Testing Approach' (Nov 17, 2026), section 5.2 and Appendix A.", None),
     ("", None),
     ("What's in it", Font(name=F, bold=True, size=11)),
-    ("Roster: 60 fictional people, one row each. 40 dev (4 per Monk band), 20 golden (2 per band). Every person is in one pool only.", None),
-    ("Label sheet: 300 rows, one per generated image. Each person gets 5: baseline, accessory variant, headgear variant, 2 expressions.", None),
-    ("Coverage: formulas that check the Roster against the doc's counts and minimums. Every row should read OK.", None),
+    (f"Roster: {N_DEV + N_GOLD} fictional people, one row each. {N_DEV} dev ({PER_BAND['Dev']} per Monk band), "
+     f"{N_GOLD} golden ({PER_BAND['Golden']} per band). Every person is in one pool only.", None),
+    (f"Label sheet: {(N_DEV + N_GOLD) * 5} rows, one per generated image. Each person gets 5: baseline, accessory "
+     "variant, headgear variant, 2 expressions.", None),
+    ("Coverage: formulas that check the Roster against the planned counts and the doc's minimums. 'OK' = matches; "
+     "'Below doc minimum' = the golden pool is too small for the doc's minimum at this scope.", None),
     ("Codes: variant codes for file names, and the prompt wording for skin tone, height placement, variants and expressions.", None),
     ("", None),
     ("The numbers", Font(name=F, bold=True, size=11)),
-    ("300 generated images = 60 people x 5. Dev 40 x 5 = 200, golden 20 x 5 = 100.", None),
+    *([] if len(TONES) == 10 else [(
+        f"Reduced scope: Monk bands {', '.join(map(str, TONES))} only. The people are the same as in the full "
+        "60-person roster for those bands (same IDs), with the variants and ages rebalanced for the smaller pools. "
+        f"People whose baseline was already generated kept everything that shapes it: {', '.join(sorted(LOCKED)) or 'none'}.",
+        None)]),
+    (f"{(N_DEV + N_GOLD) * 5} generated images = {N_DEV + N_GOLD} people x 5. Dev {N_DEV} x 5 = {N_DEV * 5}, "
+     f"golden {N_GOLD} x 5 = {N_GOLD * 5}.", None),
     ("The doc's 330 videos add 30 empty-position videos (20 dev, 10 golden) recorded at TKM, which aren't generated and aren't in this roster.", None),
     ("", None),
     ("How to edit", Font(name=F, bold=True, size=11)),
@@ -721,7 +842,7 @@ lines = [
     ("File names follow doc 2.3: Person_Camera_Variant_Source_Take, e.g. P0001_PF1_ACC-GLASSES_SYN_T01.", None),
     ("", None),
     ("Rules and assumptions (not in the doc, decided here)", Font(name=F, bold=True, size=11)),
-    ("No children: everyone is 18 or over. The doc's child height band is dropped, leaving 4 bands (short adult, average, tall, seated): 10 dev and 5 golden people each.", None),
+    ("No children: everyone is 18 or over. The doc's child height band is dropped, leaving 4 bands (short adult, average, tall, seated), spread as evenly as the pools allow.", None),
     ("Height is one value per person, since it's where the face sits in frame. Every dev Monk band has all 4 heights; each golden band has 2.", None),
     ("Full beard goes to men only. Men are clean-shaven at baseline so the beard is the one change.", None),
     ("Hijab goes to women in Monk bands 2-10; turban to men in bands 3-10, each matched to a heritage where it's commonly worn.", None),
