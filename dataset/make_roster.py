@@ -1,16 +1,32 @@
 """Build the 60-person synthetic roster workbook for the EME AI testing track (doc section 5.2)."""
+import argparse
 import random
-import sys
+import re
+from io import BytesIO
+from pathlib import Path
 from collections import Counter
 
 from openpyxl import Workbook
 from openpyxl.comments import Comment
+from openpyxl.drawing.image import Image as XLImage
+from PIL import Image as PILImage
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
-OUT = sys.argv[1]
-SEED = 20261126
+ap = argparse.ArgumentParser(description=__doc__)
+ap.add_argument("out", help="workbook to write, e.g. dataset/synthetic_people_roster.xlsx")
+ap.add_argument("--seed", type=int, default=20261126,
+                help="roster seed: the same seed rebuilds the same people; change it for a different roster")
+ap.add_argument("--previews", default=str(Path(__file__).resolve().parent.parent / "runs"),
+                help="folder of generation rounds to take preview thumbnails from (default: the repo's runs/)")
+ARGS = ap.parse_args()
+PREVIEW_DIR = Path(ARGS.previews)
+OUT = ARGS.out
+SEED = ARGS.seed
+AGE_RANGE = {"18-29": (19, 29), "30-44": (30, 44), "45-59": (45, 59), "60+": (60, 75)}
+COLOUR_WORDS = ["dirty blonde", "light brown", "dark brown", "chestnut brown", "salt-and-pepper", "blonde", "red",
+                "black", "grey", "white"]
 
 # ---------------------------------------------------------------- vocab
 MONK = {  # band -> skin wording (Appendix A wording, refined per band)
@@ -27,8 +43,13 @@ HEIGHT_PLACEMENT = {
     "Seated": "they are seated with their eyes in the lower third of the frame",
 }
 AGES = ["18-29", "30-44", "45-59", "60+"]
-AGE_PHRASE = {"Child 8-12": "8-12 year old", "18-29": "18-29 year old", "30-44": "30-44 year old",
-              "45-59": "45-59 year old", "60+": "60-75 year old"}
+# Visible age cues added to Prompt A, by exact age (each applies from its age up to the next one). The exact age
+# alone comes out too young from 30 up; one cue for all of 30-44 made 34-year-olds look 40+.
+AGE_CUES = [(18, ""),
+            (30, "an adult face with very faint lines at the corners of the eyes"),
+            (37, "a mature adult face with fine lines around the eyes and on the forehead"),
+            (45, "a middle-aged face with visible wrinkles around the eyes and mouth and slightly loose skin along the jaw"),
+            (60, "an older face with deep wrinkles, age spots and sagging skin")]
 ACC = [  # label, code, still change (prompt B)
     ("Clear glasses", "ACC-GLASSES", "add clear rectangular glasses"),
     ("Tinted glasses", "ACC-TINTED", "add glasses with dark tinted lenses"),
@@ -114,7 +135,7 @@ def hair_for(rng, gender, age, band):
         opts = [f"a voluminous {col} afro", f"long {col} box braids", f"shoulder-length {col} locs",
                 f"short natural {col} coils", f"{col} cornrows", f"{t} {col} hair in a puff"]
     else:
-        opts = [f"a {col} pixie cut", f"a chin-length {t} {col} bob", f"shoulder-length {t} {col} hair",
+        opts = [f"a very short {col} pixie cut with the ears showing",f"a chin-length {t} {col} bob", f"shoulder-length {t} {col} hair",
                 f"long {t} {col} hair", f"long {t} {col} hair in a ponytail", f"{t} {col} hair in a high bun"]
     if child:
         opts = [o for o in opts if "pixie" not in o] + [f"{t} {col} hair in two braids"]
@@ -236,6 +257,39 @@ for people, n in ((dev, 40), (gold, 20)):
 
 ALL = dev + gold
 
+
+def hair_key(hair):
+    """The hairstyle without its colour, so 'curly blonde' and 'curly light brown' count as the same style."""
+    for w in COLOUR_WORDS:
+        hair = hair.replace(f" {w} ", " ").replace(f"{w} ", "")
+    return re.sub(r"\s+", " ", hair).strip()
+
+
+# A second random stream, so these additions leave every earlier choice (and so the other people) unchanged.
+rng2 = random.Random(SEED + 1)
+for people in (dev, gold):
+    # One exact age per person: the model drifts young on ranges like "30-44 year old".
+    for p in people:
+        p["years"] = rng2.randint(*AGE_RANGE[p["age"]])
+        p["seed"] = rng2.randint(1, 2**31 - 1)   # image seed: fixed per person, so the set regenerates exactly
+    # No two people of the same gender in a Monk band share a heritage, so they don't come out looking alike.
+    for i, p in enumerate(people):   # only the later person of a clash changes
+        gen, hij, tur = HERITAGE[p["band"]]
+        pick = hij if p["head"] == "Hijab" and hij else tur if p["head"] == "Turban" and tur else gen
+        taken = {q["heritage"] for q in people[:i] if q["band"] == p["band"] and q["gender"] == p["gender"]}
+        if p["heritage"] in taken:
+            free = [h for h in pick if h not in taken] or [h for h in gen if h not in taken]
+            if free:
+                p["heritage"] = rng2.choice(free)
+    # No two people in a pool share a hairstyle (ignoring colour).
+    seen = set()
+    for p in people:
+        tries = 0
+        while hair_key(p["hair"]) in seen and tries < 500:
+            p["hair"] = hair_for(rng2, p["gender"], p["age"], p["band"])
+            tries += 1
+        seen.add(hair_key(p["hair"]))
+
 # ---------------------------------------------------------------- python-side checks (also re-checked by formulas)
 for people, n, mins in ((dev, 40, None), (gold, 20, {"h": 4, "a": 2, "hd": 2, "e": 3})):
     assert len(people) == n
@@ -330,15 +384,27 @@ codes.cell(row=H_HDR + 1, column=2).comment = Comment(
     "Assumption: the doc gives no wording for 'short adult'; this sits just below average.", "Claude")
 
 r += 2
-for j, n in enumerate(["Age band", "Prompt phrase"], 1):
-    c = codes.cell(row=r, column=j, value=n)
-    c.font, c.fill = HDR_FONT, HDR_FILL
+c = codes.cell(row=r, column=1, value="Age band")
+c.font, c.fill = HDR_FONT, HDR_FILL
 A_HDR = r
 for a in AGES:
     r += 1
     codes.cell(row=r, column=1, value=a).font = INPUT
-    codes.cell(row=r, column=2, value=AGE_PHRASE[a]).font = INPUT
-A_RNG = (f"Codes!$A${A_HDR + 1}:$A${r}", f"Codes!$B${A_HDR + 1}:$B${r}")
+A_RNG = (f"Codes!$A${A_HDR + 1}:$A${r}",)
+
+r += 2
+for j, n in enumerate(["From age", "Age cue (Prompt A)"], 1):
+    c = codes.cell(row=r, column=j, value=n)
+    c.font, c.fill = HDR_FONT, HDR_FILL
+CUE_HDR = r
+for age, cue in AGE_CUES:
+    r += 1
+    codes.cell(row=r, column=1, value=age).font = INPUT
+    codes.cell(row=r, column=2, value=cue).font = INPUT
+CUE_RNG = (f"Codes!$A${CUE_HDR + 1}:$A${r}", f"Codes!$B${CUE_HDR + 1}:$B${r}")
+codes.cell(row=CUE_HDR, column=2).comment = Comment(
+    "Added to Prompt A after the skin tone, picked by the person's exact age: each cue applies from its age up to the "
+    "next row's. Keep the ages in ascending order. Leave a cue blank to add nothing.", "Claude")
 
 r += 2
 lists = {"Gender": ["Female", "Male"], "Pool": ["Dev", "Golden"]}
@@ -357,22 +423,25 @@ roster["A1"] = "60 synthetic people, section 5.2. Blue = input (edit freely), bl
 roster["A1"].font = Font(name=F, italic=True, size=10)
 cols = ["Person ID", "Pool", "Golden version", "Monk band", "Skin wording", "Gender", "Age band", "Heritage (prompt)",
         "Hair", "Top", "Height band", "Accessory", "Headgear", "Expression 1", "Expression 2", "Camera", "Take",
-        "Prompt A (base person)"]
-widths = [10, 8, 9, 7, 26, 8, 11, 20, 40, 40, 12, 14, 15, 20, 20, 8, 6, 90]
+        "Prompt A (base person)", "Age (years)", "Image seed"]
+widths = [10, 8, 9, 7, 26, 8, 11, 20, 40, 40, 12, 14, 15, 20, 20, 8, 6, 90, 8, 12]
 header(roster, RH, cols, widths)
 first = RH + 1
 for i, p in enumerate(ALL):
     rr = first + i
     vals = [p["id"], p["pool"], "v1" if p["pool"] == "Golden" else "-", p["band"], None, p["gender"], p["age"],
-            p["heritage"], p["hair"], p["top"], p["height"], p["acc"], p["head"], p["exp1"], p["exp2"], "PF1", "T01", None]
+            p["heritage"], p["hair"], p["top"], p["height"], p["acc"], p["head"], p["exp1"], p["exp2"], "PF1", "T01", None,
+            p["years"], p["seed"]]
     for j, v in enumerate(vals, 1):
         c = roster.cell(row=rr, column=j, value=v)
         c.font, c.border, c.alignment = INPUT, BOX, TOP
         c.fill = GOLD_FILL if p["pool"] == "Golden" else DEV_FILL
     roster.cell(row=rr, column=5, value=f'=IFERROR(INDEX({MONK_RNG[1]},MATCH(D{rr},{MONK_RNG[0]},0)),"?")').font = CALC
+    # Last cue whose "from age" is at or below the person's age; &"" turns a blank cue into "", not 0.
+    cue = f'IFERROR(INDEX({CUE_RNG[1]},MATCH(S{rr},{CUE_RNG[0]},1))&"","")'
     gw = f'IF(G{rr}="Child 8-12",IF(F{rr}="Female","girl","boy"),IF(F{rr}="Female","woman","man"))'
-    age = f'INDEX({A_RNG[1]},MATCH(G{rr},{A_RNG[0]},0))'
-    prompt = (f'=IFERROR("Photorealistic waist-up photo of a fictional "&{age}&" "&H{rr}&" "&{gw}&" with "&E{rr}&", "'
+    prompt = (f'=IFERROR("Photorealistic waist-up photo of a fictional "&S{rr}&"-year-old "&H{rr}&" "&{gw}&" with "&E{rr}'
+              f'&IF({cue}="","",", "&{cue})&", "'
               f'&I{rr}&", wearing "&J{rr}&". Neutral expression, looking straight at the camera. Even, soft lighting, '
               f'plain light grey background. This is a fictional person: no resemblance to any real or famous person. '
               f'No text. 16:9.","Check age band")')
@@ -382,7 +451,43 @@ for i, p in enumerate(ALL):
     roster.row_dimensions[rr].height = 42
 last = first + len(ALL) - 1
 roster.freeze_panes = roster.cell(row=first, column=2)
-roster.auto_filter.ref = f"A{RH}:R{last}"
+roster.auto_filter.ref = f"A{RH}:U{last}"
+roster.cell(row=RH, column=19).comment = Comment(
+    "One exact age inside the age band. Prompt A uses it: the model drifts young on a range like '30-44 year old'.", "Claude")
+roster.cell(row=RH, column=20).comment = Comment(
+    "The seed `iterate.py roster` generates this person's images with. Fixed per person so the set regenerates "
+    "exactly (doc 5.3); change it (and raise Take) to get a different face for the same description.", "Claude")
+v = DataValidation(type="whole", operator="between", formula1="18", formula2="80")
+roster.add_data_validation(v)
+v.add(f"S{first}:S{last}")
+
+# Preview: a thumbnail of each person's newest generated baseline, if there is one yet.
+PREVIEW_COL, THUMB = 21, (160, 90)
+header_cell = roster.cell(row=RH, column=PREVIEW_COL, value="Preview (baseline)")
+header_cell.font, header_cell.fill, header_cell.border = HDR_FONT, HDR_FILL, BOX
+header_cell.alignment = Alignment(wrap_text=True, vertical="center")
+header_cell.comment = Comment(
+    "The newest baseline image found in runs/*/named when the roster was built (blank = not generated yet). "
+    "Rebuild with dataset/make_roster.py to refresh.", "Claude")
+roster.column_dimensions[get_column_letter(PREVIEW_COL)].width = 24
+previews = 0
+for i, p in enumerate(ALL):
+    rr = first + i
+    roster.row_dimensions[rr].height = 70
+    cell = roster.cell(row=rr, column=PREVIEW_COL)
+    cell.border, cell.fill = BOX, GOLD_FILL if p["pool"] == "Golden" else DEV_FILL
+    found = sorted(PREVIEW_DIR.glob(f"*/named/{p['id']}_*_BASE_*.png"), key=lambda f: f.stat().st_mtime)
+    if not found:
+        continue
+    thumb = PILImage.open(found[-1]).convert("RGB")
+    thumb.thumbnail(THUMB)
+    buf = BytesIO()
+    thumb.save(buf, "JPEG", quality=85)
+    img = XLImage(buf)
+    img.width, img.height = thumb.size
+    roster.add_image(img, cell.coordinate)
+    previews += 1
+print(f"previews: {previews}")
 roster.cell(row=RH, column=16).comment = Comment(
     "Doc 2.3: PF + player position. PF1 is a placeholder: set each person's player-facing camera once TKM confirms positions.", "Claude")
 roster.cell(row=RH, column=8).comment = Comment(
@@ -563,11 +668,13 @@ crow += 1
 cov.cell(row=crow, column=1, value="Two different expressions per person").font = CALC
 cov.cell(row=crow, column=2, value=f'=IF(SUMPRODUCT(--({RNG("N")}={RNG("O")}))=0,"OK","Same expression twice")').font = CALC
 crow += 1
-cov.cell(row=crow, column=1, value="Rule breaks (children, beard, hijab, turban)").font = CALC
+cov.cell(row=crow, column=1, value="Rule breaks (children, beard, hijab, turban, age outside band)").font = CALC
 rb = (f'=COUNTIF({RNG("G")},"Child*")+COUNTIF({RNG("K")},"Child")'
       f'+SUMPRODUCT(({RNG("L")}="Full beard")*({RNG("F")}<>"Male"))'
       f'+SUMPRODUCT(({RNG("M")}="Hijab")*({RNG("F")}<>"Female"))'
       f'+SUMPRODUCT(({RNG("M")}="Turban")*({RNG("F")}<>"Male"))'
+      + "".join(f'+SUMPRODUCT(({RNG("G")}="{band}")*(({RNG("S")}<{lo})+({RNG("S")}>{hi})))'
+                for band, (lo, hi) in AGE_RANGE.items())
       )
 cov.cell(row=crow, column=2, value=rb).font = CALC
 cov.cell(row=crow, column=3, value=f'=IF(B{crow}=0,"OK","Check")').font = CALC
@@ -620,11 +727,16 @@ lines = [
     ("Hijab goes to women in Monk bands 2-10; turban to men in bands 3-10, each matched to a heritage where it's commonly worn.", None),
     ("Accessories and headgear are also spread across Monk band pairs (1-2, 3-4 ...) where the rules allow.", None),
     ("The 'short adult' placement wording isn't in the doc; it's set just below average on the Codes sheet.", None),
+    ("Each person has one exact age inside their age band, used in the prompt. No two people in a pool share a "
+     "hairstyle, and no two of the same gender in a Monk band share a heritage, so people don't come out looking alike.", None),
     ("Tops vary (American casual wear) and are unique within each pool, rather than every person in a plain T-shirt as in Prompt A, so people are easier to tell apart.", None),
     ("Expected outcome (Label sheet) is left blank: the doc lists it but doesn't define its values yet.", None),
     ("", None),
     ("Regenerating", Font(name=F, bold=True, size=11)),
-    (f"Made by a script with a fixed random seed ({SEED}), so the same allocation can be rebuilt exactly.", None),
+    (f"Made by dataset/make_roster.py with roster seed {SEED}: the same seed rebuilds the same people exactly, and "
+     "--seed N makes a different roster.", None),
+    ("Each person also has an Image seed (Roster sheet), which `iterate.py roster` generates their images with, "
+     "so every image can be regenerated exactly.", None),
 ]
 for i, (t, fnt) in enumerate(lines, 1):
     c = readme.cell(row=i, column=1, value=t)

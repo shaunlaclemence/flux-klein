@@ -39,6 +39,23 @@ python dataset/make_roster.py dataset/synthetic_people_roster.xlsx
 
 Open the result in Excel once and save it, so the formulas get their values.
 
+- `--seed N` builds a different roster; the same seed always rebuilds the same people.
+- Each person has an exact age, with visible age cues in the prompt from 30 up (the cues are on the Codes sheet), and their own image seed.
+- No two people in a pool share a hairstyle, and no two of the same gender in a Monk band share a heritage.
+- The Roster sheet's last column shows a thumbnail of each person's newest generated baseline from `runs/*/named/`. Rebuild to refresh it.
+
+Generate people from the roster with `roster`. It reads the prompts from the workbook and uses each person's image seed:
+
+```powershell
+uv run iterate.py roster --round p2 --first 5
+uv run iterate.py roster --round p2 --person P0002 --person P0003
+uv run iterate.py roster --round p2 --first 5 --images baseline accessory headgear expression
+```
+
+- The default is the baseline only (Prompt A). Accessory, headgear and expression images are Prompt B edits of the baseline, so only one thing changes.
+- Each image is also copied to `runs/<round>/named/` under its roster file name, e.g. `P0001_PF1_BASE_SYN_T01.png`.
+- Golden-pool people are refused, as they must stay out of tuning.
+
 ## Person swap round
 
 `swap` makes one complete set per player and seed: a newly generated **portrait** of the persona, then that persona swapped into five real photos, with the rest of each photo kept the same.

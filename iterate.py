@@ -8,6 +8,7 @@
 #   "safetensors",
 #   "pillow",
 #   "opencv-python-headless<5",
+#   "openpyxl",
 # ]
 #
 # [tool.uv.sources]
@@ -707,6 +708,83 @@ def cmd_illustrate(args):
     print(f"Contact sheet: {build_sheet(args.round)}")
 
 
+# ---------- synthetic people from the roster workbook ----------
+
+ROSTER_PATH = HERE / "dataset" / "synthetic_people_roster.xlsx"
+ROSTER_IMAGES = ["Baseline", "Accessory", "Headgear", "Expression 1", "Expression 2"]
+
+
+def read_roster(path):
+    """People and their label-sheet images from the roster workbook. The prompts are formulas, so this
+    reads the values Excel saved: open and save the workbook in Excel after editing it."""
+    from openpyxl import load_workbook
+
+    wb = load_workbook(path, data_only=True, read_only=True)
+    people = {}
+    for row in wb["Roster"].iter_rows(min_row=4, values_only=True):
+        if not row[0]:
+            continue
+        people[row[0]] = {"id": row[0], "pool": "golden" if row[1] == "Golden" else "development",
+                          "monk_tone_target": row[3], "gender": row[5], "age": row[6], "heritage": row[7],
+                          "height": row[10], "years": row[18] if len(row) > 18 else None,
+                          "seed": row[19] if len(row) > 19 else None, "images": {}}
+    for row in wb["Label sheet"].iter_rows(min_row=4, values_only=True):
+        if row[1] in people:
+            people[row[1]]["images"][row[4]] = {"file": row[0], "code": row[5], "prompt": row[13]}
+    wb.close()
+    return people
+
+
+def cmd_roster(args):
+    path = HERE / args.roster
+    people = read_roster(path)
+    ids = list(people)
+    chosen = args.person or ids[:args.first]
+    unknown = [p for p in chosen if p not in people]
+    if unknown:
+        sys.exit(f"Not in the roster: {', '.join(unknown)}")
+    images = [i for i in ROSTER_IMAGES if i.lower().split()[0] in args.images or i.lower() in args.images]
+    if args.size % 16:
+        sys.exit("--size must be a multiple of 16")
+    w, h = args.size, max(16, round(args.size * 9 / 16 / 16) * 16)   # Prompt A asks for 16:9
+    d = read_json(PLAN_PATH, None)["defaults"]
+    gen = Generator(args.offload)
+    named = RUNS / args.round / "named"
+    for pid in chosen:
+        p = people[pid]
+        if p["pool"] == "golden" and not args.allow_golden:
+            sys.exit(f"{pid} is in the golden pool and must stay out of tuning.")
+        missing = [i for i in images if not (p["images"].get(i) or {}).get("prompt")]
+        if missing:
+            sys.exit(f"{pid}: no saved prompt for {', '.join(missing)}. Open the roster in Excel and save it, "
+                     "so the formulas get their values.")
+        player = {"id": pid, "pool": p["pool"], "person": "", "monk_tone_target": p["monk_tone_target"],
+                  "intended_identity": f"{p['years'] or p['age']} {p['heritage']} {p['gender'].lower()}, "
+                                       f"Monk {p['monk_tone_target']}"}
+        # The person's own image seed from the roster, so each set regenerates exactly; --seed overrides it.
+        seed = args.seed if args.seed is not None else int(p["seed"] or 1)
+        if args.dry_run:
+            print(f"{pid}  {player['intended_identity']}, {p['height']}, seed {seed}")
+            for i in images:
+                print(f"  {p['images'][i]['file']}: {p['images'][i]['prompt'][:110]}...")
+            continue
+        baseline = None
+        for i in ["Baseline"] + [x for x in images if x != "Baseline"]:
+            img = p["images"][i]
+            if i == "Baseline":
+                baseline = make_image(gen, {}, args.round, player, "baseline", "A", img["prompt"], seed,
+                                      [], w, h, d["steps"], d["guidance"])
+                out = baseline
+            else:   # paired variant: Prompt B edits the baseline, so only one thing changes
+                out = make_image(gen, {}, args.round, player, img["code"].lower(), "B", img["prompt"], seed,
+                                 [baseline], w, h, d["steps"], d["guidance"])
+            if i in images:
+                named.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(out, named / f"{img['file']}.png")
+    if not args.dry_run:
+        print(f"Named copies: {rel(named)}\nContact sheet: {build_sheet(args.round)}")
+
+
 # ---------- contact sheet ----------
 
 def build_sheet(round_name):
@@ -725,7 +803,10 @@ def build_sheet(round_name):
     parts = []
     for (pid, shot), recs in groups.items():
         swap = swap_slots(plan).get(shot)
-        if swap:
+        if recs[0]["variant"] in ("A", "B"):   # a roster person: Prompt A baseline or Prompt B variant
+            goal = (f"{recs[0].get('intended_identity') or ''} · "
+                    f"{'baseline (Prompt A)' if shot == 'baseline' else 'paired variant of the baseline (Prompt B)'}")
+        elif swap:
             goal = f"{swap['kind']} · camera {shot.replace('_pose', '').replace('_', ' ')}. {plan['swap']['goal']}"
         elif shot not in plan["shots"] and "swap" in plan:   # a randomly picked swap photo
             goal = f"{'pose' if '_pose_' in shot else 'neutral'} · photo {shot.replace('_', ' ')}. {plan['swap']['goal']}"
@@ -868,6 +949,22 @@ def main():
     il.add_argument("--offload", choices=["auto", "sequential", "model", "none"], default="auto")
     il.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
     il.set_defaults(func=cmd_illustrate)
+
+    ro = sub.add_parser("roster", help="generate synthetic people from dataset/synthetic_people_roster.xlsx")
+    ro.add_argument("--round", required=True)
+    ro.add_argument("--person", action="append", help="person IDs from the roster (repeatable)")
+    ro.add_argument("--first", type=int, default=5, help="without --person, the first N people (default 5)")
+    ro.add_argument("--images", nargs="+", default=["baseline"],
+                    choices=["baseline", "accessory", "headgear", "expression", "expression 1", "expression 2"],
+                    help="which of each person's 5 images to make (default: baseline); variants edit the baseline")
+    ro.add_argument("--seed", type=int,
+                    help="use this seed for everyone instead of each person's Image seed from the roster")
+    ro.add_argument("--size", type=int, default=1024, help="width; height is 16:9 (default 1024x576)")
+    ro.add_argument("--roster", default="dataset/synthetic_people_roster.xlsx")
+    ro.add_argument("--offload", choices=["auto", "sequential", "model", "none"], default="auto")
+    ro.add_argument("--dry-run", action="store_true", help="list the prompts without loading the model")
+    ro.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
+    ro.set_defaults(func=cmd_roster)
 
     e = sub.add_parser("edit", help="insert a fictional player into real cabinet photos")
     add_edit_arguments(e, backend="cuda")
