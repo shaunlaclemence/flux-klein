@@ -23,6 +23,10 @@ ap.add_argument("--previews", default=str(Path(__file__).resolve().parent.parent
 ap.add_argument("--tones", type=int, nargs="+", default=list(range(1, 11)), metavar="BAND",
                 help="keep only these Monk bands, e.g. --tones 1 5 10 (default: all 10). The full roster is built "
                      "first and then cut down, so the people kept are the same as in the full roster.")
+ap.add_argument("--keep", nargs="*", default=["P0001", "P0002", "P0003", "P0004"], metavar="ID",
+                help="with --tones: people whose baseline was generated before the scope was cut, so the rebalancing "
+                     "keeps everything that shapes it (default: P0001-P0004). A fixed list, so the roster rebuilds "
+                     "the same however many baselines exist later.")
 ARGS = ap.parse_args()
 PREVIEW_DIR = Path(ARGS.previews)
 TONES = sorted(set(ARGS.tones))
@@ -332,10 +336,6 @@ for people in (dev, gold):
     fix_headwear_heritage(people, rng4)
 
 
-def has_baseline(p):
-    return any(PREVIEW_DIR.glob(f"*/named/{p['id']}_*_BASE_*.png"))
-
-
 # ---------------------------------------------------------------- reduced scope: keep only some Monk bands
 # The full roster above is cut to the chosen bands, keeping each person's ID. Then the counts are rebalanced for
 # the smaller pools. Anyone whose baseline is already generated keeps everything that shapes that image (age,
@@ -344,7 +344,7 @@ LOCKED = set()
 if TONES != list(range(1, 11)):
     dev = [p for p in dev if p["band"] in TONES]
     gold = [p for p in gold if p["band"] in TONES]
-    LOCKED = {p["id"] for p in dev + gold if has_baseline(p)}
+    LOCKED = {p["id"] for p in dev + gold if p["id"] in ARGS.keep}
     rng3 = random.Random(SEED + 2)
     for people in (dev, gold):
         n = len(people)
