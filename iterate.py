@@ -710,7 +710,7 @@ def cmd_illustrate(args):
 
 # ---------- synthetic people from the roster workbook ----------
 
-ROSTER_PATH = HERE / "dataset" / "synthetic_people_roster.xlsx"
+ROSTER_PATH = HERE / "dataset" / "EME Persons Dataset.xlsx"
 ROSTER_IMAGES = ["Baseline", "Accessory", "Headgear", "Expression 1", "Expression 2"]
 
 
@@ -733,6 +733,75 @@ def read_roster(path):
             people[row[1]]["images"][row[4]] = {"file": row[0], "code": row[5], "prompt": row[13]}
     wb.close()
     return people
+
+
+# Google's published Monk Skin Tone swatches (skintone.google), band 1 to 10.
+MONK_SWATCHES = ["#f6ede4", "#f3e7db", "#f7ead0", "#eadaba", "#d7bd96",
+                 "#a07e56", "#825c43", "#604134", "#3a312a", "#292420"]
+
+
+def srgb_to_lab(rgb):
+    """CIE L*a*b* (D65) of sRGB values in 0-255, shape (..., 3)."""
+    import numpy as np
+
+    c = np.asarray(rgb, dtype=np.float64) / 255
+    c = np.where(c > 0.04045, ((c + 0.055) / 1.055) ** 2.4, c / 12.92)
+    xyz = c @ np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]]).T
+    xyz /= np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > 216 / 24389, np.cbrt(xyz), (24389 / 27 * xyz + 16) / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
+
+
+def skin_tone(path):
+    """(L*a*b* of the face's skin, nearest Monk band), or None if no face is found. Samples the cheeks and nose
+    below the eyes, keeping the middle of the brightness range to drop highlights, shadows, hair and stubble."""
+    import numpy as np
+    from PIL import Image
+
+    face = find_face(path)
+    if face is None:
+        return None
+    cx, cy, s = face
+    rgb = np.asarray(Image.open(path).convert("RGB"), dtype=np.float64)
+    patch = rgb[int(cy):int(cy + 0.28 * s), int(cx - 0.3 * s):int(cx + 0.3 * s)].reshape(-1, 3)
+    lum = patch @ np.array([0.2126, 0.7152, 0.0722])
+    lo, hi = np.percentile(lum, [25, 75])
+    lab = srgb_to_lab(np.median(patch[(lum >= lo) & (lum <= hi)], 0))
+    swatches = srgb_to_lab([[int(h[i:i + 2], 16) for i in (1, 3, 5)] for h in MONK_SWATCHES])
+    return lab, int(np.argmin(np.linalg.norm(swatches - lab, axis=1))) + 1
+
+
+def save_measurement(named_png):
+    """Store a named image's skin measurement in measurements.json beside it, for the roster's Results sheet."""
+    result = skin_tone(named_png)
+    path = Path(named_png).parent / "measurements.json"
+    data = read_json(path, {})
+    data[Path(named_png).stem] = ({"monk_band": result[1], "L": round(float(result[0][0]), 1), "face": True}
+                                  if result else {"monk_band": None, "L": None, "face": False})
+    write_json(path, data)
+    return result
+
+
+def cmd_skin(args):
+    """Measure each roster person's newest baseline against the Monk swatches (the doc's skin-tone shift check)."""
+    people = read_roster(HERE / args.roster)
+    chosen = args.person or list(people)
+    print(f"{'person':8} {'target':>6} {'nearest':>7} {'shift':>5} {'L*':>6}  image")
+    for pid in chosen:
+        found = sorted(RUNS.glob(f"{args.round or '*'}/named/{pid}_*_BASE_*.png"), key=lambda f: f.stat().st_mtime)
+        if not found:
+            print(f"{pid:8} {'':>6} no baseline yet")
+            continue
+        result = save_measurement(found[-1])
+        target = people[pid]["monk_tone_target"] if pid in people else None
+        if result is None:
+            print(f"{pid:8} {target!s:>6} {'no face':>7}  {rel(found[-1])}")
+            continue
+        lab, band = result
+        shift = band - target if target else ""
+        print(f"{pid:8} {target!s:>6} {band:>7} {shift:>+5} {lab[0]:6.1f}  {rel(found[-1])}")
+    print("shift < 0 means lighter than the target band. Studio lighting lifts every face a little, so compare "
+          "people with each other as well as with the swatches; two people rating against the swatches decide.")
 
 
 def cmd_roster(args):
@@ -781,6 +850,7 @@ def cmd_roster(args):
             if i in images:
                 named.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(out, named / f"{img['file']}.png")
+                save_measurement(named / f"{img['file']}.png")
     if not args.dry_run:
         print(f"Named copies: {rel(named)}\nContact sheet: {build_sheet(args.round)}")
 
@@ -950,7 +1020,7 @@ def main():
     il.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
     il.set_defaults(func=cmd_illustrate)
 
-    ro = sub.add_parser("roster", help="generate synthetic people from dataset/synthetic_people_roster.xlsx")
+    ro = sub.add_parser("roster", help="generate synthetic people from the roster, dataset/EME Persons Dataset.xlsx")
     ro.add_argument("--round", required=True)
     ro.add_argument("--person", action="append", help="person IDs from the roster (repeatable)")
     ro.add_argument("--first", type=int, default=5, help="without --person, the first N people (default 5)")
@@ -960,11 +1030,17 @@ def main():
     ro.add_argument("--seed", type=int,
                     help="use this seed for everyone instead of each person's Image seed from the roster")
     ro.add_argument("--size", type=int, default=1024, help="width; height is 16:9 (default 1024x576)")
-    ro.add_argument("--roster", default="dataset/synthetic_people_roster.xlsx")
+    ro.add_argument("--roster", default="dataset/EME Persons Dataset.xlsx")
     ro.add_argument("--offload", choices=["auto", "sequential", "model", "none"], default="auto")
     ro.add_argument("--dry-run", action="store_true", help="list the prompts without loading the model")
     ro.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
     ro.set_defaults(func=cmd_roster)
+
+    sk = sub.add_parser("skin", help="measure roster baselines' skin tone against the Monk swatches")
+    sk.add_argument("--person", action="append", help="person IDs (default: everyone in the roster)")
+    sk.add_argument("--round", help="only look in this round (default: newest baseline in any round)")
+    sk.add_argument("--roster", default="dataset/EME Persons Dataset.xlsx")
+    sk.set_defaults(func=cmd_skin)
 
     e = sub.add_parser("edit", help="insert a fictional player into real cabinet photos")
     add_edit_arguments(e, backend="cuda")

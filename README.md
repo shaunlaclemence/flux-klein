@@ -31,10 +31,10 @@ From `Persona Card Templates_2026-11-24.zip` (Swingers Persona Card Templates):
 
 ## Synthetic people roster
 
-`dataset/synthetic_people_roster.xlsx` is the roster for the first test set in the EME AI testing doc (section 5.2): 60 fictional adults, 40 dev and 20 golden, balanced across Monk band, height, accessory, headgear, expression, gender and age. Its label sheet has one row per image (300: baseline, accessory, headgear and two expressions per person) with the file name and prompts, and its coverage sheet checks the counts. `dataset/make_roster.py` rebuilds it with a fixed seed:
+`dataset/EME Persons Dataset.xlsx` is the roster for the first test set in the EME AI testing doc (section 5.2): 60 fictional adults, 40 dev and 20 golden, balanced across Monk band, height, accessory, headgear, expression, gender and age. Its label sheet has one row per image (300: baseline, accessory, headgear and two expressions per person) with the file name and prompts, and its coverage sheet checks the counts. `dataset/make_roster.py` rebuilds it with a fixed seed:
 
 ```powershell
-python dataset/make_roster.py dataset/synthetic_people_roster.xlsx --tones 1 5 10
+python dataset/make_roster.py "dataset/EME Persons Dataset.xlsx" --tones 1 5 10
 ```
 
 Open the result in Excel once and save it, so the formulas get their values.
@@ -44,6 +44,8 @@ Open the result in Excel once and save it, so the formulas get their values.
 - Each person has an exact age, with visible age cues in the prompt from 30 up (the cues are on the Codes sheet), and their own image seed.
 - No two people in a pool share a hairstyle, and no two of the same gender in a Monk band share a heritage.
 - The Roster sheet's last column shows a thumbnail of each person's newest generated baseline from `runs/*/named/`. Rebuild to refresh it.
+- The **Results** sheet has one row per planned image. Each row shows whether the image has been generated, plus its round, time, seed, a preview and its measured Monk band. Yellow columns are for the reviewer: Pass / Regenerate / Fail, issues and reviewer name.
+- A rebuild keeps everything typed into the yellow columns (Results review and the Label sheet's labelling columns), matched by file name. Save the workbook in Excel before rebuilding, and close it first, or the rebuild can't overwrite it.
 
 Generate people from the roster with `roster`. It reads the prompts from the workbook and uses each person's image seed:
 
@@ -56,6 +58,7 @@ uv run iterate.py roster --round p2 --first 5 --images baseline accessory headge
 - The default is the baseline only (Prompt A). Accessory, headgear and expression images are Prompt B edits of the baseline, so only one thing changes.
 - Each image is also copied to `runs/<round>/named/` under its roster file name, e.g. `P0001_PF1_BASE_SYN_T01.png`.
 - Golden-pool people are refused, as they must stay out of tuning.
+- Each image's skin tone is measured against Google's Monk swatches when it's made. `uv run iterate.py skin` prints the measurements for everyone. Studio lighting squeezes faces toward the middle of the scale, so the measurement is a flag; the two-person rating decides.
 
 ## Person swap round
 

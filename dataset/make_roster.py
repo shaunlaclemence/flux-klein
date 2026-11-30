@@ -15,7 +15,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
 ap = argparse.ArgumentParser(description=__doc__)
-ap.add_argument("out", help="workbook to write, e.g. dataset/synthetic_people_roster.xlsx")
+ap.add_argument("out", help='workbook to write, e.g. "dataset/EME Persons Dataset.xlsx"')
 ap.add_argument("--seed", type=int, default=20261126,
                 help="roster seed: the same seed rebuilds the same people; change it for a different roster")
 ap.add_argument("--previews", default=str(Path(__file__).resolve().parent.parent / "runs"),
@@ -30,6 +30,30 @@ ap.add_argument("--keep", nargs="*", default=["P0001", "P0002", "P0003", "P0004"
 ARGS = ap.parse_args()
 PREVIEW_DIR = Path(ARGS.previews)
 TONES = sorted(set(ARGS.tones))
+
+# Hand-entered columns survive a rebuild: read them from the workbook being replaced, keyed by file name.
+LABEL_INPUT_COLS = (17, 18, 19, 21, 23)    # expected outcome, labeller 1, labeller 2, final Monk, notes
+RESULT_INPUT_COLS = (15, 16, 17)           # review, issues, reviewer
+CARRY = {"Label sheet": {}, "Results": {}}
+if Path(ARGS.out).exists():
+    from openpyxl import load_workbook
+    try:
+        _old = load_workbook(ARGS.out, data_only=True)
+        for _sheet, _cols in (("Label sheet", LABEL_INPUT_COLS), ("Results", RESULT_INPUT_COLS)):
+            if _sheet not in _old.sheetnames:
+                continue
+            _ws = _old[_sheet]
+            _first = 4 if _sheet == "Label sheet" else 9
+            for _row in _ws.iter_rows(min_row=_first, values_only=True):
+                _vals = {c: _row[c - 1] for c in _cols if len(_row) >= c and _row[c - 1] not in (None, "")}
+                if _row[0] and _vals:
+                    CARRY[_sheet][_row[0]] = _vals
+                elif _vals:
+                    print(f"warning: {_sheet} has entries in a row with no file name; open and save the workbook "
+                          "in Excel first, so the file names have values")
+    except Exception as e:   # an unreadable old file shouldn't stop a rebuild, but say so
+        print(f"warning: couldn't read hand-entered columns from {ARGS.out}: {e}")
+print("kept hand-entered rows:", {k: len(v) for k, v in CARRY.items()})
 if not TONES or not set(TONES) <= set(range(1, 11)):
     ap.error("--tones takes Monk bands 1 to 10")
 OUT = ARGS.out
@@ -42,7 +66,8 @@ COLOUR_WORDS = ["dirty blonde", "light brown", "dark brown", "chestnut brown", "
 MONK = {  # band -> skin wording (Appendix A wording, refined per band)
     1: "very pale skin", 2: "very pale skin with a warm undertone", 3: "light skin", 4: "light skin with a warm undertone",
     5: "medium olive skin", 6: "medium tan skin", 7: "light brown skin", 8: "brown skin",
-    9: "deep brown skin", 10: "very deep brown skin",
+    # Band 10 says "brown-black" and "deepest": "very deep brown skin" came out 3-4 bands lighter.
+    9: "deep brown skin", 10: "very dark ebony brown-black skin, the deepest skin tone, rich and dark even in the light",
 }
 HEIGHTS = ["Short adult", "Average", "Tall", "Seated"]
 HEIGHT_PLACEMENT = {
@@ -63,15 +88,22 @@ AGE_CUES = [(18, ""),
 ACC = [  # label, code, still change (prompt B)
     ("Clear glasses", "ACC-GLASSES", "add clear rectangular glasses"),
     ("Tinted glasses", "ACC-TINTED", "add glasses with dark tinted lenses"),
-    ("Face tattoo", "ACC-TATTOO", "add a small star tattoo under the left eye"),
-    ("Piercings", "ACC-PIERCING", "add a small nose ring and an eyebrow piercing"),
+    # Tattoo: "a small star tattoo" gave two stars, one coloured. Piercings: "an eyebrow piercing" put rings on the
+    # lower eyelids, so each piercing now says exactly where it goes.
+    # "one single ... star on the left cheekbone" still mirrored onto both cheeks for some faces
+    ("Face tattoo", "ACC-TATTOO", "add one single small black-ink star tattoo on the left cheekbone only, just below "
+                                  "the left eye; the right cheek stays bare, with no tattoo"),
+    ("Piercings", "ACC-PIERCING", "add a small silver hoop through one nostril and a small silver stud above one "
+                                  "eyebrow, near its outer end; nothing on the eyes or eyelids"),
     ("Full beard", "ACC-BEARD", "add a full, thick beard"),
 ]
 HEAD = [
     ("Cap forwards", "HEAD-CAPFWD", "add a plain black baseball cap worn forwards"),
     ("Cap backwards", "HEAD-CAPBACK", "add a plain black baseball cap worn backwards"),
     ("Beanie", "HEAD-BEANIE", "add a grey knitted beanie"),
-    ("Hijab", "HEAD-HIJAB", "add a navy hijab"),
+    # "add a navy hijab" left a bun sticking out on top and hair showing at the front
+    ("Hijab", "HEAD-HIJAB", "add a navy hijab wrapped closely around the head, covering all of the hair, the ears "
+                            "and the neck, with no hair or bun showing"),
     ("Turban", "HEAD-TURBAN", "add a dark blue turban"),
     ("Headphones", "HEAD-HEADPHONES", "add black over-ear headphones"),
 ]
@@ -131,7 +163,11 @@ def hair_for(rng, gender, age, band):
         col = rng.choice(["black", "dark brown", "black"])
     if gender == "Male":
         if t in ("coily", "tightly curled"):
-            opts = [f"short {t} {col} hair with a fade", f"short {col} twists", f"{col} locs tied back",
+            opts = [f"short {t} {col} hair with a fade", f"short {col} twists",
+                    # "tied up on top of the head" came out as a bleached spiky top knot, and white or grey
+                    # locs as thin bleached strands, so greying locs are salt-and-pepper, short and thick
+                    f"short thick {'salt-and-pepper' if col in ('white', 'grey') else col} dreadlocks (locs) "
+                    f"ending at the ears",
                     f"a medium {col} afro", f"close-cropped {t} {col} hair"]
         else:
             opts = [f"buzz-cut {col} hair", f"short {t} {col} hair", f"short {t} {col} hair swept back",
@@ -142,7 +178,9 @@ def hair_for(rng, gender, age, band):
             opts = [o for o in opts if "bun" not in o and "shaved" not in o and "thinning" not in o]
         return rng.choice(opts) + ", clean-shaven" if not child else rng.choice(opts)
     if t in ("coily", "tightly curled"):
-        opts = [f"a voluminous {col} afro", f"long {col} box braids", f"shoulder-length {col} locs",
+        opts = [f"a voluminous {col} afro", f"long {col} box braids",
+                # the length goes first and is repeated: "shoulder-length ... hanging loose" came out waist-long
+                f"short {col} dreadlocks (locs) cut to shoulder length, the rope-like strands ending at the shoulders",
                 f"short natural {col} coils", f"{col} cornrows", f"{t} {col} hair in a puff"]
     else:
         opts = [f"a very short {col} pixie cut with the ears showing",f"a chin-length {t} {col} bob", f"shoulder-length {t} {col} hair",
@@ -616,8 +654,19 @@ dv(roster, f"Codes!$A${acc_first + 11}:$A${acc_first + 16}", f"N{first}:O{last}"
 
 # ---- Label sheet: 5 images per person
 LH = 3
-labels["A1"] = ("One row per generated image (300). Blue/black columns come from the Roster. Yellow columns are for the "
-                "two labellers and the final answer.")
+labels["A1"] = (f"One row per generated image ({len(ALL) * 5}). Blue/black columns come from the Roster. Yellow "
+                "columns are for the two labellers and the final answer, and are kept when the workbook is rebuilt.")
+CODE_OF = {lab: code for lab, code, *_ in ACC + HEAD + EXP}
+IMAGES = ["Baseline", "Accessory", "Headgear", "Expression 1", "Expression 2"]
+
+
+def image_code(p, img):
+    return {"Baseline": "BASE", "Accessory": CODE_OF[p["acc"]], "Headgear": CODE_OF[p["head"]],
+            "Expression 1": CODE_OF[p["exp1"]], "Expression 2": CODE_OF[p["exp2"]]}[img]
+
+
+def file_name(p, img):
+    return f"{p['id']}_PF1_{image_code(p, img)}_SYN_T01"   # the Roster's Camera and Take defaults
 labels["A1"].font = Font(name=F, italic=True, size=10)
 lcols = ["File name", "Person ID", "Pool", "Golden version", "Image", "Variant code", "Monk target", "Height band",
          "Gender", "Age band", "Accessory", "Headgear", "Expression", "Generation prompt (still)", "Placement (prompt C)",
@@ -660,11 +709,12 @@ for i, p in enumerate(ALL):
             f'=IF(OR(R{lr}="",S{lr}=""),"",IF(R{lr}=S{lr},"Yes","No - third rater"))', None,
             f'=IF(U{lr}="","",U{lr}-G{lr})', None,
         ]
+        kept = CARRY["Label sheet"].get(file_name(p, img), {})
         for j, v in enumerate(row, 1):
-            c = labels.cell(row=lr, column=j, value=v)
-            c.font = INPUT if j == 5 else CALC
+            c = labels.cell(row=lr, column=j, value=kept.get(j, v))
+            c.font = INPUT if j in (5,) + LABEL_INPUT_COLS else CALC
             c.border, c.alignment = BOX, (WRAP if j in (14, 15, 16) else TOP)
-            if j in (17, 18, 19, 21, 23):
+            if j in LABEL_INPUT_COLS:
                 c.fill = FILL_ME
             elif p["pool"] == "Golden":
                 c.fill = GOLD_FILL
@@ -682,8 +732,101 @@ labels.cell(row=LH, column=21).comment = Comment(
     "Doc 5.2: two people rate each person against the Monk swatches; a third settles disagreements. "
     "Regenerate if the result drifted lighter (negative drift).", "Claude")
 
+# ---- Results: what was actually generated for each planned image, from the generation logs in runs/
+import json
+
+results = wb.create_sheet("Results", 3)
+MANIFEST = {}   # (person, shot) -> newest roster generation record
+for mf in PREVIEW_DIR.glob("*/manifest.jsonl"):
+    for line in mf.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        rec = json.loads(line)
+        if rec.get("variant") in ("A", "B") and re.fullmatch(r"P\d{4}", str(rec.get("player"))):
+            key = (rec["player"], rec["shot"])
+            if key not in MANIFEST or rec["created"] > MANIFEST[key]["created"]:
+                MANIFEST[key] = rec
+MEASURED = {}
+for mj in PREVIEW_DIR.glob("*/named/measurements.json"):
+    for stem, m in json.loads(mj.read_text(encoding="utf-8")).items():
+        MEASURED[(stem, mj.parent)] = m
+
+RS_HDR = 8
+results["A1"] = ("Results: what has actually been generated for each image in the Label sheet, from the generation logs "
+                 "in runs/. Rebuild the workbook (dataset/make_roster.py) to refresh. Yellow columns are for the "
+                 "reviewer and are kept when the workbook is rebuilt.")
+results["A1"].font = Font(name=F, italic=True, size=10)
+rcols = ["File name", "Person ID", "Pool", "Image", "Status", "Round", "Generated at", "Seed", "Seconds",
+         "Monk target", "Monk measured", "Shift (measured - target)", "Skin L*", "Preview", "Review", "Issues",
+         "Reviewer", "Image file"]
+rw = [34, 10, 8, 12, 12, 7, 17, 12, 8, 8, 9, 10, 7, 24, 12, 36, 12, 48]
+header(results, RS_HDR, rcols, rw)
+rr = RS_HDR + 1
+for p in ALL:
+    for img in IMAGES:
+        name = file_name(p, img)
+        shot = "baseline" if img == "Baseline" else image_code(p, img).lower()
+        named = sorted(PREVIEW_DIR.glob(f"*/named/{name}.png"), key=lambda f: f.stat().st_mtime)
+        rec = MANIFEST.get((p["id"], shot)) if named else None
+        m = MEASURED.get((named[-1].stem, named[-1].parent), {}) if named else {}
+        kept = CARRY["Results"].get(name, {})
+        vals = [name, p["id"], p["pool"], img, "Generated" if named else "Not yet",
+                rec["round"] if rec else None, rec["created"].replace("T", " ") if rec else None,
+                rec["seed"] if rec else None, rec["seconds"] if rec else None, p["band"],
+                m.get("monk_band"), f'=IF(K{rr}="","",K{rr}-J{rr})', m.get("L"), None,
+                kept.get(15), kept.get(16), kept.get(17),
+                named[-1].resolve().relative_to(PREVIEW_DIR.parent).as_posix() if named else None]
+        for j, v in enumerate(vals, 1):
+            c = results.cell(row=rr, column=j, value=v)
+            c.font = INPUT if j in RESULT_INPUT_COLS else CALC
+            c.border, c.alignment = BOX, TOP
+            if j in RESULT_INPUT_COLS:
+                c.fill = FILL_ME
+            elif p["pool"] == "Golden":
+                c.fill = GOLD_FILL
+        if named:
+            thumb = PILImage.open(named[-1]).convert("RGB")
+            thumb.thumbnail((128, 72))
+            buf = BytesIO()
+            thumb.save(buf, "JPEG", quality=85)
+            xl = XLImage(buf)
+            xl.width, xl.height = thumb.size
+            results.add_image(xl, f"N{rr}")
+        results.row_dimensions[rr].height = 56
+        rr += 1
+RLAST = rr - 1
+results.freeze_panes = f"B{RS_HDR + 1}"
+results.auto_filter.ref = f"A{RS_HDR}:R{RLAST}"
+dv(results, '"Pass,Regenerate,Fail"', f"O{RS_HDR + 1}:O{RLAST}")
+results.cell(row=RS_HDR, column=11).comment = Comment(
+    "Nearest Google Monk swatch to the median cheek colour (iterate.py skin). Studio lighting squeezes faces toward "
+    "the middle of the scale, so treat it as a flag; the two-person rating on the Label sheet decides.", "Claude")
+results.cell(row=RS_HDR, column=15).comment = Comment(
+    "Pass = usable as is. Regenerate = fix and make again (raise Take). Fail = can't be made with this tool.", "Claude")
+RE = lambda col: f"${col}${RS_HDR + 1}:${col}${RLAST}"
+summary = [
+    ("Generated", f'=COUNTIF({RE("E")},"Generated")', f'=COUNTIFS({RE("C")},"Dev",{RE("E")},"Generated")',
+     f'=COUNTIFS({RE("C")},"Golden",{RE("E")},"Generated")'),
+    ("Planned", f"=ROWS({RE('A')})", f'=COUNTIF({RE("C")},"Dev")', f'=COUNTIF({RE("C")},"Golden")'),
+    ("Reviewed: pass", f'=COUNTIF({RE("O")},"Pass")', f'=COUNTIFS({RE("C")},"Dev",{RE("O")},"Pass")',
+     f'=COUNTIFS({RE("C")},"Golden",{RE("O")},"Pass")'),
+    ("Reviewed: regenerate / fail", f'=COUNTIF({RE("O")},"Regenerate")+COUNTIF({RE("O")},"Fail")',
+     f'=COUNTIFS({RE("C")},"Dev",{RE("O")},"Regenerate")+COUNTIFS({RE("C")},"Dev",{RE("O")},"Fail")',
+     f'=COUNTIFS({RE("C")},"Golden",{RE("O")},"Regenerate")+COUNTIFS({RE("C")},"Golden",{RE("O")},"Fail")'),
+    ("Measured lighter than target", f'=COUNTIF({RE("L")},"<0")', f'=COUNTIFS({RE("C")},"Dev",{RE("L")},"<0")',
+     f'=COUNTIFS({RE("C")},"Golden",{RE("L")},"<0")'),
+]
+for j, h in enumerate(["", "All", "Dev", "Golden"], 1):
+    c = results.cell(row=2, column=j, value=h)
+    c.font, c.fill = HDR_FONT, HDR_FILL
+for k, (lab, *fs) in enumerate(summary):
+    results.cell(row=3 + k, column=1, value=lab).font = Font(name=F, bold=True, size=10)
+    for j, f in enumerate(fs, 2):
+        c = results.cell(row=3 + k, column=j, value=f)
+        c.font, c.border = CALC, BOX
+
 # ---- Coverage
-cov["A1"] = "Checks the Roster against the doc's section 5.2 requirements. Everything here is a formula; it updates when the Roster changes."
+cov["A1"] ="Checks the Roster against the doc's section 5.2 requirements. Everything here is a formula; it updates when the Roster changes."
 cov["A1"].font = Font(name=F, italic=True, size=10)
 RP = f"Roster!$B${first}:$B${last}"
 RNG = lambda col: f"Roster!${col}${first}:${col}${last}"
@@ -821,6 +964,8 @@ lines = [
      f"{N_GOLD} golden ({PER_BAND['Golden']} per band). Every person is in one pool only.", None),
     (f"Label sheet: {(N_DEV + N_GOLD) * 5} rows, one per generated image. Each person gets 5: baseline, accessory "
      "variant, headgear variant, 2 expressions.", None),
+    ("Results: what has actually been generated for each Label sheet image, with a preview, the measured skin tone "
+     "and yellow columns for the reviewer (Pass / Regenerate / Fail). Rebuild to refresh it; review entries are kept.", None),
     ("Coverage: formulas that check the Roster against the planned counts and the doc's minimums. 'OK' = matches; "
      "'Below doc minimum' = the golden pool is too small for the doc's minimum at this scope.", None),
     ("Codes: variant codes for file names, and the prompt wording for skin tone, height placement, variants and expressions.", None),
@@ -865,7 +1010,7 @@ for i, (t, fnt) in enumerate(lines, 1):
     c.alignment = Alignment(wrap_text=True, vertical="top")
 readme.column_dimensions["A"].width = 130
 
-for ws in (readme, roster, labels, cov, codes):
+for ws in (readme, roster, labels, results, cov, codes):
     ws.sheet_view.showGridLines = ws is not readme and True
 wb.save(OUT)
 print("saved", OUT)
