@@ -648,7 +648,7 @@ for i, p in enumerate(ALL):
     roster.row_dimensions[rr].height = 70
     cell = roster.cell(row=rr, column=PREVIEW_COL)
     cell.border, cell.fill = BOX, GOLD_FILL if p["pool"] == "Golden" else DEV_FILL
-    found = sorted(PREVIEW_DIR.glob(f"*/named/{p['id']}_*_BASE_*.png"), key=lambda f: f.stat().st_mtime)
+    found = sorted(PREVIEW_DIR.glob(f"*/named/{p['id']}_PF1_BASE_*.png"), key=lambda f: f.stat().st_mtime)
     if not found:
         continue
     fit_row(roster, rr, place_image(roster, found[-1], cell.coordinate), get_column_letter(PREVIEW_COL))
