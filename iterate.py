@@ -756,6 +756,19 @@ def remove_vignette(image_path, frame_path, out_path, face=None):
         # original frame: it removes any ring or darkening there, however faint.
         fx, fy, fs = face[0] * w, face[1] * w, face[2] * w
         head = ((xs - fx) / (1.3 * fs)) ** 2 + ((ys - fy) / (1.25 * fs)) ** 2 < 1
+        # Big hair (an afro) reaches past that ellipse: also protect everything that differs from the frame and is
+        # joined to the face, i.e. the new person's own outline.
+        differs = (np.abs(a - b).mean(-1) > 35).astype(np.uint8)
+        differs = cv2.morphologyEx(differs, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+        n_parts, parts = cv2.connectedComponents(differs, connectivity=8)
+        seed_label = parts[int(min(max(fy, 0), h - 1)), int(min(max(fx, 0), w - 1))]
+        if seed_label:
+            outline = cv2.dilate((parts == seed_label).astype(np.uint8), np.ones((15, 15), np.uint8)).astype(bool)
+            # Capped at a wider oval around the head (room for an afro), so the corners, where the ring is, stay out.
+            wide = ((xs - fx) / (1.8 * fs)) ** 2 + ((ys - fy) / (1.8 * fs)) ** 2 < 1
+            r = np.hypot((xs - w / 2) / (w / 2), (ys - h / 2) / (h / 2))
+            ringish = (r > 0.95) & (lum(a) < 0.6 * lum(b))      # darkened towards the corners: the ring, not hair
+            head = head | (outline & wide & ~black & ~ringish)
         body = (ys > fy + 0.45 * fs) & (np.abs(xs - fx) < 0.45 * w)
         background = ((ys < fy + 0.9 * fs) | (xs < 0.07 * w) | (xs > 0.93 * w)) & (ys < 0.85 * h) & ~head & ~body
         dark = dark | background
