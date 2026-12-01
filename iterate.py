@@ -730,6 +730,31 @@ def cmd_tkmview(args):
     print(f"Named copies: {rel(named)}\nContact sheet: {build_sheet(args.round)}")
 
 
+def slim_stand_in(image_path, out_path, cx, neck_y, full_y, band, width):
+    """Narrow the stand-in's body in a photo before a swap, from the neck down: rows are squeezed towards cx inside
+    a band of half-width `band` (fractions of the image width), and the background between the band and the image
+    edge is stretched to fill, so the edges stay put. Klein copies the stand-in's outline (a slim woman came out
+    with a man's shoulders), so a slimmer outline is what gives a slimmer person. The head is untouched."""
+    import numpy as np
+    from PIL import Image
+
+    arr = np.asarray(Image.open(image_path).convert("RGB"))
+    h, w = arr.shape[:2]
+    ys = np.arange(h)[:, None] / h
+    ramp = np.clip((ys - neck_y) / max(full_y - neck_y, 1e-6), 0, 1)
+    k = 1 - (1 - width) * ramp                                # 1 above the neck, `width` from full_y down
+    c, half = cx * w, band * w
+    d = np.arange(w)[None, :] - c                             # output pixel's offset from the body centre
+    inner = half * k                                          # where the band's edge lands after squeezing
+    src = np.where(np.abs(d) <= inner, d / k,                 # inside: read from further out (squeeze)
+                   np.sign(d) * (half + (np.abs(d) - inner) * (np.where(d < 0, c, w - 1 - c) - half)
+                                 / np.maximum(np.where(d < 0, c, w - 1 - c) - inner, 1e-6)))
+    src_x = np.clip(np.rint(c + src).astype(int), 0, w - 1)
+    out = arr[np.arange(h)[:, None], src_x]
+    Image.fromarray(out.astype(np.uint8)).save(out_path)
+    return out_path
+
+
 def remove_vignette(image_path, frame_path, out_path, face=None):
     """Put back the original frame's pixels where Klein added a black ring or rounded black corners to a real camera
     frame. Only near-black pixels that are connected to the image edge and much darker than the same spot in the
@@ -854,6 +879,13 @@ def cmd_composite(args):
                     source, prompt, box = photos / photo, with_item(base), args.size
                 scene = cached_ref(args.round, source, (box, box))
                 from PIL import Image
+                slim = tk.get("slim_women") if angle == "tkm" else None
+                if slim and p["gender"] == "Female":
+                    slimmed = scene.with_name(f"{scene.stem}_slim{round(slim['width'] * 100)}.png")
+                    if not slimmed.exists():
+                        slim_stand_in(scene, slimmed, slim["cx"], slim["neck_y"], slim["full_y"], slim["band"],
+                                      slim["width"])
+                    scene = slimmed
                 with Image.open(scene) as im:
                     w, h = (max(16, round(v / 16) * 16) for v in im.size)
                 shot = f"{angle}_{info['code'].lower()}"

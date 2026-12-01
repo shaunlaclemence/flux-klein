@@ -226,6 +226,14 @@
     "pad_note": "Pixels of mirrored edge added on every side before the swap and cut off after it. Klein reads the frame's wide-angle bend as a fisheye and draws a dark image circle at the corners; with the extension, those corners fall outside the kept square, so the result is the true 1:1 frame.",
     "face_context": 3.0,
     "face_colour_match": 0.3,
-    "face_light": 0.3
+    "face_light": 0.3,
+    "slim_women": {
+      "cx": 0.53,
+      "neck_y": 0.47,
+      "full_y": 0.6,
+      "band": 0.44,
+      "width": 0.82
+    },
+    "slim_women_note": "For women, the stand-in's body in the frame is narrowed before the swap (from the neck down, to 82% inside the body band, background stretched to fill), as Klein copies the stand-in's outline."
   }
 }
