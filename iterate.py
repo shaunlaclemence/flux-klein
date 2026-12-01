@@ -751,15 +751,16 @@ def cmd_composite(args):
                 return text
 
             for angle in angles:
-                if angle == "tkm":   # the real TKM camera frame, 1:1, with its own swap prompt
-                    tk = plan.get("tkm_view") or sys.exit("plan.json has no tkm_view section.")
+                tk = plan.get("tkm_view", {})
+                if angle == "tkm":   # the real TKM camera frame, swapped whole, then cropped 1:1 below
                     code, source, prompt = "TKM", HERE / tk["frame"], with_item(tk["swap_prompt"])
                     if not source.is_file():
                         sys.exit(f"Missing the TKM camera frame {source} (kept local, not in git).")
+                    box = tk.get("size_wide", args.size)
                 else:
                     code, photo = COMPOSITE_ANGLES[angle]
-                    source, prompt = photos / photo, with_item(base)
-                scene = cached_ref(args.round, source, (args.size, args.size))
+                    source, prompt, box = photos / photo, with_item(base), args.size
+                scene = cached_ref(args.round, source, (box, box))
                 from PIL import Image
                 with Image.open(scene) as im:
                     w, h = (max(16, round(v / 16) * 16) for v in im.size)
@@ -767,16 +768,28 @@ def cmd_composite(args):
                 raw = make_image(gen, {}, args.round, player, shot, "C", prompt, seed, [scene, stills[-1]],
                                  w, h, d["steps"], d["guidance"])
                 rec = next((r for r in reversed(read_manifest(args.round)) if r["image"] == rel(raw)), None)
-                expect = tuple(plan["tkm_view"]["face"]) if angle == "tkm" and plan["tkm_view"].get("face") else None
+                expect = tuple(tk["face"]) if angle == "tkm" and tk.get("face") else None
                 final = face_pass(gen, d, face_template, args.round, player, rec, seed, expect_face=expect) \
                     if rec and args.face_pass else None
+                if angle == "tkm" and tk.get("crop"):
+                    # Cut the 1:1 crop around the player, as the best-moments model does from the camera frame.
+                    whole = final or raw
+                    cropped = whole.with_name(f"{whole.stem}_1x1.png")
+                    with Image.open(whole) as im:
+                        l, t, r, b = tk["crop"]
+                        cw, ch = im.size
+                        im.crop((round(l * cw), round(t * ch), round(r * cw), round(b * ch))).save(cropped)
+                    final = cropped if final else None
+                    raw_view = cropped if not final else None
+                else:
+                    raw_view = None
                 name = f"{pid}_PF1-{code}_{info['code']}_SYN_T01"
                 named.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(final or raw, named / f"{name}.png")
+                shutil.copy2(final or raw_view or raw, named / f"{name}.png")
                 save_measurement(named / f"{name}.png")
                 log = read_json(log_path, {})
                 log[name] = {"person": pid, "image": img, "angle": angle, "still": rel(stills[-1]),
-                             "raw": rel(raw), "final": rel(final or raw), "face_pass": bool(final),
+                             "raw": rel(raw), "final": rel(final or raw_view or raw), "face_pass": bool(final),
                              "seed": seed, "created": dt.datetime.now().isoformat(timespec="seconds")}
                 write_json(log_path, log)
     print(f"Named copies: {rel(named)}\nContact sheet: {build_sheet(args.round)}")
