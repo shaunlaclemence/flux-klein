@@ -523,7 +523,7 @@ def find_face_near(path, expect):
                     found.append((cx, cy, w))
     if not found:
         return None
-    median = lambda vals: sorted(vals)[len(vals) // 2]
+    median = lambda vals: float(sorted(vals)[len(vals) // 2])      # plain floats: PIL's blur rejects numpy types
     return median([f[0] for f in found]), median([f[1] for f in found]), median([f[2] for f in found])
 
 
