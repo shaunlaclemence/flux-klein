@@ -221,6 +221,8 @@
     "seed_overrides": {
       "P0037_PF1-TKM_BASE_SYN_T01": 1433134166
     },
-    "seed_overrides_note": "Per-image seeds that replace a failed generation (composite uses them instead of the person's Image seed). P0037 baseline: a blue smear beside her face in the raw swap."
+    "seed_overrides_note": "Per-image seeds that replace a failed generation (composite uses them instead of the person's Image seed). P0037 baseline: a blue smear beside her face in the raw swap.",
+    "pad": 128,
+    "pad_note": "Pixels of mirrored edge added on every side before the swap and cut off after it. Klein reads the frame's wide-angle bend as a fisheye and draws a dark image circle at the corners; with the extension, those corners fall outside the kept square, so the result is the true 1:1 frame."
   }
 }

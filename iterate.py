@@ -852,9 +852,29 @@ def cmd_composite(args):
                 # A per-image seed from plan.json replaces a failed generation for good, so later reruns with the
                 # person's own seed don't bring the failed one back.
                 seed_i = args.seed if args.seed is not None else int(tk.get("seed_overrides", {}).get(name, seed))
-                raw = make_image(gen, {}, args.round, player, shot, "C", prompt, seed_i, [scene, stills[-1]],
-                                 w, h, d["steps"], d["guidance"])
-                rec = next((r for r in reversed(read_manifest(args.round)) if r["image"] == rel(raw)), None)
+                pad = int(tk.get("pad", 0)) if angle == "tkm" else 0
+                if pad:
+                    # Klein reads the frame's wide-angle bend as a fisheye and adds a dark image circle at the
+                    # corners. Swap on the frame extended with mirrored edges, then cut back to the exact square,
+                    # so those corners fall in the extension and the result is the true 1:1 frame.
+                    import cv2
+                    padded = scene.with_name(f"{scene.stem}_pad{pad}.png")
+                    if not padded.exists():
+                        arr = cv2.imread(str(scene))
+                        cv2.imwrite(str(padded), cv2.copyMakeBorder(arr, pad, pad, pad, pad, cv2.BORDER_REFLECT_101))
+                    raw_big = make_image(gen, {}, args.round, player, shot, "C", prompt, seed_i,
+                                         [padded, stills[-1]], w + 2 * pad, h + 2 * pad, d["steps"], d["guidance"])
+                    raw = raw_big.with_name(f"{raw_big.stem}_1x1.png")
+                    if not raw.exists():
+                        with Image.open(raw_big) as im:
+                            im.crop((pad, pad, pad + w, pad + h)).save(raw)
+                    rec_big = next((r for r in reversed(read_manifest(args.round)) if r["image"] == rel(raw_big)),
+                                   None)
+                    rec = dict(rec_big, image=rel(raw), refs=[rel(scene), rel(stills[-1])]) if rec_big else None
+                else:
+                    raw = make_image(gen, {}, args.round, player, shot, "C", prompt, seed_i, [scene, stills[-1]],
+                                     w, h, d["steps"], d["guidance"])
+                    rec = next((r for r in reversed(read_manifest(args.round)) if r["image"] == rel(raw)), None)
                 expect = tuple(tk["face"]) if angle == "tkm" and tk.get("face") else None
                 final = face_pass(gen, d, face_template, args.round, player, rec, seed_i, expect_face=expect) \
                     if rec and args.face_pass else None
