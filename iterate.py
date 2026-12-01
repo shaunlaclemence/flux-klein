@@ -716,7 +716,7 @@ def cmd_tkmview(args):
     print(f"Named copies: {rel(named)}\nContact sheet: {build_sheet(args.round)}")
 
 
-def remove_vignette(image_path, frame_path, out_path):
+def remove_vignette(image_path, frame_path, out_path, face=None):
     """Put back the original frame's pixels where Klein added a black ring or rounded black corners to a real camera
     frame. Only near-black pixels that are connected to the image edge and much darker than the same spot in the
     frame are replaced, with a soft edge, so dark clothing or skin inside the picture is never touched."""
@@ -734,20 +734,33 @@ def remove_vignette(image_path, frame_path, out_path):
     corner = np.hypot((xs - w / 2) / (w / 2), (ys - h / 2) / (h / 2)) > 1.15
     # The ring is almost pure black and hugs the border or fills the corners; dark skin, hair and shadow aren't.
     black = (lum(a) < 14) & (lum(a) < 0.4 * lum(b)) & ((border < 0.08 * min(w, h)) | corner)
-    count, labels = cv2.connectedComponents(black.astype(np.uint8), connectivity=8)
+    # Some rings are only a see-through darkening. In the top corners there is only background (no player), so
+    # anything there clearly darker than the original frame is the ring too.
+    faint = (ys < 0.5 * h) & corner & (lum(a) < 0.7 * lum(b))
+    count, labels = cv2.connectedComponents((black | faint).astype(np.uint8), connectivity=8)
     edge = set(np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))) - {0}
     dark = np.isin(labels, list(edge))
-    # Along the bottom edge the original frame shows its own player, so fill from the new picture's neighbouring
-    # pixels there (inpainting) instead of pasting the old player back in; elsewhere use the original frame.
-    bottom = ys > 0.85 * h
+    # Along the bottom middle the original frame shows its own player, so fill from the new picture's neighbouring
+    # pixels there (inpainting) instead of pasting the old player back in. The bottom corners are background in
+    # the frame, and inpainting them smeared colour streaks, so they take the original frame like everywhere else.
+    bottom = (ys > 0.85 * h) & (xs > 0.12 * w) & (xs < 0.88 * w)
     fill = b.copy()
     hole = (dark & bottom).astype(np.uint8)
     if hole.any():
         painted = cv2.inpaint(np.clip(a, 0, 255).astype(np.uint8),
                               cv2.dilate(hole, np.ones((5, 5), np.uint8)), 7, cv2.INPAINT_TELEA)
         fill[bottom] = painted[bottom]
+    if face is not None:
+        # Above the shoulders, outside a generous area for the head and hair (room for an afro), the frame shows
+        # only background, and so do the left and right edges down to the hands. Restore all of that from the
+        # original frame: it removes any ring or darkening there, however faint.
+        fx, fy, fs = face[0] * w, face[1] * w, face[2] * w
+        head = ((xs - fx) / (1.3 * fs)) ** 2 + ((ys - fy) / (1.25 * fs)) ** 2 < 1
+        body = (ys > fy + 0.45 * fs) & (np.abs(xs - fx) < 0.45 * w)
+        background = ((ys < fy + 0.9 * fs) | (xs < 0.07 * w) | (xs > 0.93 * w)) & (ys < 0.85 * h) & ~head & ~body
+        dark = dark | background
     mask = Image.fromarray((dark * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(9)) \
-        .filter(ImageFilter.GaussianBlur(4))
+        .filter(ImageFilter.GaussianBlur(6))
     m = np.asarray(mask, dtype=np.float64)[..., None] / 255
     Image.fromarray(np.clip(a * (1 - m) + fill * m, 0, 255).astype(np.uint8)).save(out_path)
     return float(dark.mean())
@@ -821,7 +834,7 @@ def cmd_composite(args):
                     whole = final or raw
                     clean = whole.with_name(f"{whole.stem}_nv.png")
                     if not clean.exists():
-                        share = remove_vignette(whole, source, clean)
+                        share = remove_vignette(whole, source, clean, face=tk.get("face"))
                         print(f"    removed the added vignette ({share:.1%} of the image)")
                     final, raw_view = (clean, None) if final else (None, clean)
                 name = f"{pid}_PF1-{code}_{info['code']}_SYN_T01"
