@@ -654,6 +654,50 @@ COMPOSITE_ANGLES = {
 }
 
 
+def roster_player(pid, p):
+    """A roster person as the player dict make_image and fill() expect: {person} and {outfit} for prompts."""
+    word = {"Female": "woman", "Male": "man"}[p["gender"]]
+    return {"id": pid, "pool": p["pool"], "monk_tone_target": p["monk_tone_target"],
+            "person": f"a {p['years']}-year-old {p['heritage']} {word} with {p['skin']}, {p['hair']}",
+            "outfit": p["top"],
+            "intended_identity": f"{p['years']} {p['heritage']} {word}, Monk {p['monk_tone_target']}"}
+
+
+def cmd_tkmview(args):
+    """The real TKM cabinet camera's 1:1 view of a roster person, generated from their still with the
+    tkm_view prompt in plan.json (low fisheye angle looking up, CCTV colour, gaze up past the camera)."""
+    plan = read_json(PLAN_PATH, None)
+    cfg = plan.get("tkm_view") or sys.exit("plan.json has no tkm_view section.")
+    d = plan["defaults"]
+    people = read_roster(HERE / args.roster)
+    unknown = [p for p in args.person if p not in people]
+    if unknown:
+        sys.exit(f"Not in the roster: {', '.join(unknown)}")
+    images = [{"baseline": "Baseline", "headgear": "Headgear", "accessory": "Accessory"}[i] for i in args.images]
+    size = args.size or cfg.get("size", 1024)
+    gen = Generator(args.offload)
+    named = RUNS / args.round / "named"
+    for pid in args.person:
+        p = people[pid]
+        if p["pool"] == "golden" and not args.allow_golden:
+            sys.exit(f"{pid} is in the golden pool and must stay out of tuning.")
+        player = roster_player(pid, p)
+        seed = args.seed if args.seed is not None else int(p["seed"] or 1)
+        for img in images:
+            info = p["images"][img]
+            stills = sorted(RUNS.glob(f"*/named/{info['file']}.png"), key=lambda f: f.stat().st_mtime)
+            if not stills:
+                print(f"  {pid} {img}: no still yet ({info['file']}), skipped")
+                continue
+            out = make_image(gen, {}, args.round, player, f"tkm_{info['code'].lower()}", "T", cfg["prompt"], seed,
+                             [stills[-1]], size, size, d["steps"], d["guidance"])
+            name = f"{pid}_PF1-TKM_{info['code']}_SYN_T01"
+            named.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(out, named / f"{name}.png")
+            save_measurement(named / f"{name}.png")
+    print(f"Named copies: {rel(named)}\nContact sheet: {build_sheet(args.round)}")
+
+
 def cmd_composite(args):
     """Swap roster people into the 4 TKM camera views (Prompt C's job), then run the face pass on each."""
     plan = read_json(PLAN_PATH, None)
@@ -675,11 +719,7 @@ def cmd_composite(args):
         p = people[pid]
         if p["pool"] == "golden" and not args.allow_golden:
             sys.exit(f"{pid} is in the golden pool and must stay out of tuning.")
-        word = {"Female": "woman", "Male": "man"}[p["gender"]]
-        player = {"id": pid, "pool": p["pool"], "monk_tone_target": p["monk_tone_target"],
-                  "person": f"a {p['years']}-year-old {p['heritage']} {word} with {p['skin']}, {p['hair']}",
-                  "outfit": p["top"],
-                  "intended_identity": f"{p['years']} {p['heritage']} {word}, Monk {p['monk_tone_target']}"}
+        player = roster_player(pid, p)
         seed = args.seed if args.seed is not None else int(p["seed"] or 1)
         for img in images:
             info = p["images"][img]
@@ -1163,7 +1203,19 @@ def main():
     co.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
     co.set_defaults(func=cmd_composite)
 
-    sk = sub.add_parser("skin",help="measure roster baselines' skin tone against the Monk swatches")
+    tk = sub.add_parser("tkmview", help="the real TKM camera's 1:1 view of roster people, from their stills")
+    tk.add_argument("--round", required=True)
+    tk.add_argument("--person", required=True, action="append", help="person IDs from the roster (repeatable)")
+    tk.add_argument("--images", nargs="+", default=["baseline"], choices=["baseline", "headgear", "accessory"],
+                    help="which of each person's stills to use (default: baseline, the neutral stance)")
+    tk.add_argument("--seed", type=int, help="default: each person's Image seed from the roster")
+    tk.add_argument("--size", type=int, help="square side in px (default: tkm_view.size in plan.json, 1024)")
+    tk.add_argument("--roster", default="dataset/EME Persons Dataset.xlsx")
+    tk.add_argument("--offload", choices=["auto", "sequential", "model", "none"], default="auto")
+    tk.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
+    tk.set_defaults(func=cmd_tkmview)
+
+    sk = sub.add_parser("skin", help="measure roster baselines' skin tone against the Monk swatches")
     sk.add_argument("--person", action="append", help="person IDs (default: everyone in the roster)")
     sk.add_argument("--round", help="only look in this round (default: newest baseline in any round)")
     sk.add_argument("--roster", default="dataset/EME Persons Dataset.xlsx")
