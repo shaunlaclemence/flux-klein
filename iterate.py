@@ -527,7 +527,7 @@ def find_face_near(path, expect):
     return median([f[0] for f in found]), median([f[1] for f in found]), median([f[2] for f in found])
 
 
-def paste_face(photo_path, face_path, box, face, out_path, light=0.6, assume_in_place=False):
+def paste_face(photo_path, face_path, box, face, out_path, light=0.6, assume_in_place=False, colour_match=1.0):
     """Shrink the redrawn crop back into the photo inside a soft oval around the face, with the
     colour matched to the original so the skin tone does not shift. The redraw is first scaled and
     shifted so its face sits exactly on the original face. Returns False, writing nothing, if the
@@ -583,7 +583,10 @@ def paste_face(photo_path, face_path, box, face, out_path, light=0.6, assume_in_
     mean_a, mean_b = (a * m).sum((0, 1)) / weight, (b * m).sum((0, 1)) / weight
     std_a = np.sqrt((((a - mean_a) ** 2) * m).sum((0, 1)) / weight)
     std_b = np.sqrt((((b - mean_b) ** 2) * m).sum((0, 1)) / weight)
-    a = (a - mean_a) * np.clip(std_b / np.maximum(std_a, 1e-3), 0.7, 1.4) + mean_b
+    matched = (a - mean_a) * np.clip(std_b / np.maximum(std_a, 1e-3), 0.7, 1.4) + mean_b
+    # colour_match < 1 keeps some of the redraw's own colour (from the person's still): matching fully to the
+    # swap carried over any skin lightening the swap had made.
+    a = a * (1 - colour_match) + matched * colour_match
     # 3. Grain: add noise until the redraw is as noisy as the photo around it.
     grain = lambda arr: np.sqrt((((arr - blur(arr, 1.0)) ** 2) * m).sum() / (weight * 3))
     missing = max(grain(b) ** 2 - grain(a) ** 2, 0) ** 0.5
@@ -614,7 +617,8 @@ def cmd_facefix(args):
     print(f"Contact sheet: {build_sheet(args.round)}")
 
 
-def face_pass(gen, d, template, round_name, player, r, seed, size=1024, light=0.6, context=6.0, expect_face=None):
+def face_pass(gen, d, template, round_name, player, r, seed, size=1024, light=0.6, context=6.0, expect_face=None,
+              colour_match=1.0):
     """Redraw the face of manifest record r's swapped photo from the identity it used, then blend it back.
     Returns the face-passed image's path, or None if no face was found or the redraw didn't line up.
     expect_face=(cx, cy, size) as fractions of the photo's width is the fallback when no face is detected
@@ -657,7 +661,8 @@ def face_pass(gen, d, template, round_name, player, r, seed, size=1024, light=0.
     out = photo.with_name(f"{photo.stem}_f{redrawn.stem.split('_')[1]}_l{round(light * 100)}.png")
     if out.exists():
         return out
-    if not paste_face(photo, redrawn, (left, top, side), face, out, light, assume_in_place=bool(expect_face)):
+    if not paste_face(photo, redrawn, (left, top, side), face, out, light, assume_in_place=bool(expect_face),
+                      colour_match=colour_match):
         return None
     rec = dict(r, variant=f"{r['variant']}f", image=rel(out), refs=[rel(photo), rel(redrawn)],
                created=dt.datetime.now().isoformat(timespec="seconds"), face_box=[left, top, side])
@@ -683,6 +688,10 @@ def roster_player(pid, p):
     return {"id": pid, "pool": p["pool"], "monk_tone_target": p["monk_tone_target"],
             "person": f"a {p['years']}-year-old {p['heritage']} {word} with {p['skin']}, {p['hair']}",
             "outfit": p["top"],
+            # A swap otherwise keeps the stand-in's body: a slim woman came out with a man's shoulders and arms.
+            "build": ("their own slim, feminine build, with narrower shoulders and slimmer arms than the man in "
+                      "image 1, not muscular" if p["gender"] == "Female" else
+                      "their own natural build, no more muscular than the person in image 2"),
             "intended_identity": f"{p['years']} {p['heritage']} {word}, Monk {p['monk_tone_target']}"}
 
 
@@ -876,7 +885,11 @@ def cmd_composite(args):
                                      w, h, d["steps"], d["guidance"])
                     rec = next((r for r in reversed(read_manifest(args.round)) if r["image"] == rel(raw)), None)
                 expect = tuple(tk["face"]) if angle == "tkm" and tk.get("face") else None
-                final = face_pass(gen, d, face_template, args.round, player, rec, seed_i, expect_face=expect) \
+                # On the TKM frame the face is big, so redraw a tighter crop (more face detail, better likeness)
+                # and keep half of the redraw's own colour, which comes from the person's still.
+                fp = dict(context=float(tk.get("face_context", 3.0)),
+                          colour_match=float(tk.get("face_colour_match", 0.5))) if angle == "tkm" else {}
+                final = face_pass(gen, d, face_template, args.round, player, rec, seed_i, expect_face=expect, **fp) \
                     if rec and args.face_pass else None
                 raw_view = None
                 if angle == "tkm":
@@ -884,7 +897,9 @@ def cmd_composite(args):
                     whole = final or raw
                     clean = whole.with_name(f"{whole.stem}_nv.png")
                     if not clean.exists():
-                        share = remove_vignette(whole, source, clean, face=tk.get("face"))
+                        # With the padded swap there's no faint ring to chase, and restoring the background left a
+                        # seam around big hair, so only the black-ring check runs.
+                        share = remove_vignette(whole, source, clean, face=None if pad else tk.get("face"))
                         print(f"    removed the added vignette ({share:.1%} of the image)")
                     final, raw_view = (clean, None) if final else (None, clean)
                 named.mkdir(parents=True, exist_ok=True)
