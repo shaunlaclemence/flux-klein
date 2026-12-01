@@ -441,14 +441,14 @@ if TONES != list(range(1, 11)):
 # spread so that people in a pool repeat as little as possible. Its own random stream, so nothing else moves.
 TATTOOS = [
     "a small black cross tattoo just below the outer corner of the left eye",
-    "three small black dots in a short line on the left cheekbone",
+    "three small black dots close together in a short vertical line on the left cheekbone only",
     "a small outlined heart tattoo on the left cheekbone",
     "a small black teardrop tattoo just under the left eye",
     "a thin line of black script lettering along the left cheekbone",
     "a small black crescent moon tattoo by the outer corner of the left eye",
 ]
 PIERCINGS = [
-    "a small silver stud in the left nostril",
+    "a small silver hoop in the left earlobe and a small silver stud higher up the same ear",
     "a thin silver hoop through the edge of the left nostril",
     "three small silver rings along the outer edge of the left ear and a small stud in the earlobe",
     "a thin silver ring at the left side of the lower lip",
@@ -456,7 +456,7 @@ PIERCINGS = [
 CONCENTRATING = [
     "make them concentrate hard, lips pressed together, brows slightly lowered, eyes fixed on something just below "
     "the camera",
-    "make them concentrate, gently biting their lower lip, eyes focused and narrowed a little",
+    "make them concentrate, gently biting their lower lip, eyes open and focused on the screen",
     "make them concentrate with just the tip of the tongue poking out of one corner of the mouth, lips mostly closed",
     "make them concentrate with a slight squint and pursed lips, the head tilted a little forward",
 ]
@@ -494,8 +494,14 @@ for people in (dev, gold):
             item = {"Cap forwards": "a plain black baseball cap worn forwards",
                     "Cap backwards": "a plain black baseball cap worn backwards",
                     "Beanie": "a grey knitted beanie pulled down over the hair"}[p["head"]]
-            p["head_detail"] = (f"add {item}, sitting on top of the head with the hair pressed down under it and "
-                                f"showing below it at the sides and back; no hair through or over the cap")
+            if any(w in p["hair"] for w in ("afro", "coils", "puff")):
+                # Pressing an afro down under the cap turned it into limp straight hair.
+                p["head_detail"] = (f"add {item}, sitting on top of the head over the hair; the hair keeps exactly "
+                                    f"its texture, colour and volume and shows around and below the cap, and no "
+                                    f"hair goes through the cap")
+            else:
+                p["head_detail"] = (f"add {item}, sitting on top of the head with the hair pressed down under it "
+                                    f"and showing below it at the sides and back; no hair through or over the cap")
 
 # ---------------------------------------------------------------- python-side checks (also re-checked by formulas)
 PER_BAND = {"Dev": len(dev) // len(TONES), "Golden": len(gold) // len(TONES)}
