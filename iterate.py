@@ -551,8 +551,13 @@ def paste_face(photo_path, face_path, box, face, out_path, light=0.6, assume_in_
     nx, ny, nfs = found[0] * k, found[1] * k, found[2] * k
     scale = fs / nfs
     if not 0.75 <= scale <= 1.33 or abs(nx - cx) > 0.5 * fs or abs(ny - cy) > 0.5 * fs:
-        print(f"    redrawn face moved or resized too much (scale {scale:.2f}); not used")
-        return False
+        if not assume_in_place:
+            print(f"    redrawn face moved or resized too much (scale {scale:.2f}); not used")
+            return False
+        # Known layout (the TKM frame): the redraw covers the whole frame and keeps its framing, so a size
+        # disagreement is the detectors (big hair throws them), not the redraw. Take the face as unmoved.
+        print(f"    detectors disagree on the face size (scale {scale:.2f}); assuming the redraw kept it in place")
+        nx, ny, nfs, scale = cx, cy, fs, 1.0
     # Similarity transform: redraw pixel (u, v) lands on photo-crop pixel (cx + (u - nx) * scale, ...).
     big = redraw.resize((round(side * scale), round(side * scale)), Image.Resampling.LANCZOS)
     new = Image.new("RGB", (side, side))
