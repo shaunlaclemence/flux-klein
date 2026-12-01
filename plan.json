@@ -244,10 +244,11 @@
     "face_fix": "Edit image 1, a crop from a real photo of a person standing in an arcade. This is a small retouch, not a new portrait: keep the exact framing and composition of image 1, with the head at the same position and the same size in the frame, turned at the same angle, and looking in the same direction. Only correct the face so it has the facial features of the person in image 2, {person}: the same eyes, eye shape and eye colour, eyebrows, nose, lips, jawline, face shape and skin tone. The face shape, jaw width, cheeks, nose and eyes must match image 2 exactly, as must the skin colour and complexion; do not add moles, freckles or marks that are not in image 2. Both eyes are natural, evenly shaped and sharp, with clear irises and round pupils. Use image 2 only for who the person is, not for its lighting: image 2 is a studio photo with flat, even front light, and none of that studio light, glow or smooth retouched skin may appear. Light the face exactly like the rest of image 1: harsh overhead fluorescent ceiling lights from above, brighter forehead and nose bridge, darker eye sockets, shadows under the brows, nose, lips and chin, the same colour cast, contrast and exposure as the neck and background of image 1, with real skin texture, pores, phone-camera noise and slight softness matching image 1. Everything else in image 1 stays exactly the same: hairstyle, hair, ears, neck, clothing, body, background, lighting, colours and photo grain. Realistic, unretouched candid photo.",
     "face_fix_note": "The face-pass prompt for the TKM view: the shared swap.face_fix plus stricter likeness wording (the redraw had kept a sculpted jaw and added moles). Image 2 here is a close-up of the face cut from the roster still.",
     "face_mask_headgear": [
-      0.42,
-      0.4,
-      0.75
+      0.34,
+      0.3,
+      0.75,
+      0.06
     ],
-    "face_mask_headgear_note": "For headgear images, the face pass blends its redraw only in an oval this wide, this far above and this far below the face centre (in face sizes), so the cap, beanie or hijab from the swap stays untouched. Kept to the inner face, as the redraw can drop the headwear and show hair at the temples. The default oval (0.62, 0.85, 0.75) reaches the hairline: it ghosted a second cap brim on P0002 and showed grey hair under P0019's hijab."
+    "face_mask_headgear_note": "For headgear images, the face pass blends its redraw only in an oval this wide (half-width), this far above and this far below the face centre, with an edge this soft, all in face sizes: the eyes, brows, nose and mouth, so the cap, beanie, hijab, turban or headphones from the swap stay untouched. The redraw doesn't keep the headwear where the swap put it: the default oval (0.62, 0.85, 0.75, soft 0.12) ghosted a second cap brim on P0002, showed grey hair under P0019's hijab and a second headphone band on P0039."
   }
 }
