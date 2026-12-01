@@ -527,7 +527,8 @@ def find_face_near(path, expect):
     return median([f[0] for f in found]), median([f[1] for f in found]), median([f[2] for f in found])
 
 
-def paste_face(photo_path, face_path, box, face, out_path, light=0.6, assume_in_place=False, colour_match=1.0):
+def paste_face(photo_path, face_path, box, face, out_path, light=0.6, assume_in_place=False, colour_match=1.0,
+               mask_box=(0.62, 0.85, 0.75)):
     """Shrink the redrawn crop back into the photo inside a soft oval around the face, with the
     colour matched to the original so the skin tone does not shift. The redraw is first scaled and
     shifted so its face sits exactly on the original face. Returns False, writing nothing, if the
@@ -565,7 +566,9 @@ def paste_face(photo_path, face_path, box, face, out_path, light=0.6, assume_in_
     new.paste(big, (round(cx - nx * scale), round(cy - ny * scale)))
     old = photo.crop((left, top, left + side, top + side))
     mask = Image.new("L", (side, side), 0)
-    ImageDraw.Draw(mask).ellipse((cx - 0.62 * fs, cy - 0.85 * fs, cx + 0.62 * fs, cy + 0.75 * fs), fill=255)
+    # mask_box: the blend oval's half-width, reach above and reach below the face centre, in face sizes.
+    mw, mt, mb = mask_box
+    ImageDraw.Draw(mask).ellipse((cx - mw * fs, cy - mt * fs, cx + mw * fs, cy + mb * fs), fill=255)
     mask = mask.filter(ImageFilter.GaussianBlur(0.12 * fs))
     m = np.asarray(mask, dtype=np.float64)[..., None] / 255
     a, b = np.asarray(new, dtype=np.float64), np.asarray(old, dtype=np.float64)
@@ -618,7 +621,7 @@ def cmd_facefix(args):
 
 
 def face_pass(gen, d, template, round_name, player, r, seed, size=1024, light=0.6, context=6.0, expect_face=None,
-              colour_match=1.0):
+              colour_match=1.0, mask_box=None):
     """Redraw the face of manifest record r's swapped photo from the identity it used, then blend it back.
     Returns the face-passed image's path, or None if no face was found or the redraw didn't line up.
     expect_face=(cx, cy, size) as fractions of the photo's width is the fallback when no face is detected
@@ -673,11 +676,12 @@ def face_pass(gen, d, template, round_name, player, r, seed, size=1024, light=0.
     print(f"  {r['player']} {r['shot']}: face {fs:.0f} px, redrawing a {side} px crop at {size} px")
     redrawn = make_image(gen, {}, round_name, player, f"{r['shot']}_face", f"{r['variant']}", template,
                          seed, [crop, identity], size, size, d["steps"], d["guidance"])
-    out = photo.with_name(f"{photo.stem}_f{redrawn.stem.split('_')[1]}_l{round(light * 100)}.png")
+    tag = f"_m{round(mask_box[0] * 100)}-{round(mask_box[1] * 100)}" if mask_box else ""
+    out = photo.with_name(f"{photo.stem}_f{redrawn.stem.split('_')[1]}_l{round(light * 100)}{tag}.png")
     if out.exists():
         return out
     if not paste_face(photo, redrawn, (left, top, side), face, out, light, assume_in_place=bool(expect_face),
-                      colour_match=colour_match):
+                      colour_match=colour_match, **({"mask_box": tuple(mask_box)} if mask_box else {})):
         return None
     rec = dict(r, variant=f"{r['variant']}f", image=rel(out), refs=[rel(photo), rel(redrawn)],
                created=dt.datetime.now().isoformat(timespec="seconds"), face_box=[left, top, side])
@@ -937,6 +941,10 @@ def cmd_composite(args):
                 fp = dict(context=float(tk.get("face_context", 3.0)), light=float(tk.get("face_light", 0.6)),
                           colour_match=float(tk.get("face_colour_match", 0.5))) if angle == "tkm" else {}
                 template_i = tk.get("face_fix", face_template) if angle == "tkm" else face_template
+                if angle == "tkm" and info["code"].startswith("HEAD") and tk.get("face_mask_headgear"):
+                    # Blend the redrawn face only up to the brows, so the swap's cap, beanie or hijab stays as it
+                    # is: the full oval ghosted a second cap brim and let hair show through a hijab.
+                    fp["mask_box"] = tk["face_mask_headgear"]
                 final = face_pass(gen, d, template_i, args.round, player, rec, seed_i, expect_face=expect, **fp) \
                     if rec and args.face_pass else None
                 raw_view = None
