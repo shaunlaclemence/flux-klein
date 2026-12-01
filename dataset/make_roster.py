@@ -848,48 +848,52 @@ for k, (lab, *fs) in enumerate(summary):
         c = results.cell(row=3 + k, column=j, value=f)
         c.font, c.border = CALC, BOX
 
-# ---- Composites: dev people's baseline and headgear stills swapped into the 4 TKM camera angles
-COMPOSITE_ANGLES = [("low_left", "LL", "low, left"), ("high_left", "HL", "high, left"),
-                    ("low_right", "LR", "low, right"), ("high_right", "HR", "high, right")]
+# ---- Composites: people swapped into the real TKM camera view (iterate.py composite --angle tkm), 1:1.
+# Only TKM-view composites are listed; the earlier 4-angle TKM photo composites are left out.
 COMPOSITED = {}
 for cj in PREVIEW_DIR.glob("*/named/composites.json"):
     for name, info in json.loads(cj.read_text(encoding="utf-8")).items():
+        if info.get("angle") != "tkm":
+            continue
         if name not in COMPOSITED or info["created"] > COMPOSITED[name]["created"]:
             COMPOSITED[name] = dict(info, named=cj.parent / f"{name}.png")
 comps = wb.create_sheet("Composites", 4)
-comps["A1"] = ("Composites: each dev person's baseline and headgear stills swapped into the 4 TKM camera views "
-               "(iterate.py composite), then the face pass. File names use PF1-<angle> as the camera until TKM "
-               "confirms positions. Yellow columns are for the reviewer and are kept when the workbook is rebuilt.")
+comps["A1"] = ("Composites: people swapped into a real TKM cabinet camera frame, cropped 1:1 on the player as the "
+               "best-moments model would (iterate.py composite --angle tkm), then the face pass, with the black "
+               "corners Klein adds removed. One row per generated image. Yellow columns are for the reviewer and "
+               "are kept when the workbook is rebuilt.")
 comps["A1"].font = Font(name=F, italic=True, size=10)
-ccols = ["File name", "Person ID", "Pool", "Image", "Headgear", "Camera angle", "Status", "Face pass",
+ccols = ["File name", "Person ID", "Pool", "Image", "Headgear", "Camera view", "Status", "Face pass",
          "Generated at", "Monk target", "Monk measured", "Shift (measured - target)", "Preview", "Review", "Issues",
          "Reviewer", "Image file"]
 header(comps, RS_HDR, ccols, [32, 10, 8, 10, 14, 12, 10, 9, 17, 8, 9, 10, 26, 12, 36, 12, 48])
 cr = RS_HDR + 1
-for p in dev:
-    for img in ("Baseline", "Headgear"):
-        for angle, code, label in COMPOSITE_ANGLES:
-            name = f"{p['id']}_PF1-{code}_{image_code(p, img)}_SYN_T01"
-            info = COMPOSITED.get(name)
-            have = bool(info and info["named"].exists())
-            m = MEASURED.get((name, info["named"].parent), {}) if have else {}
-            kept = CARRY["Composites"].get(name, {})
-            vals = [name, p["id"], p["pool"], img, p["head"] if img == "Headgear" else "None", label,
-                    "Generated" if have else "Not yet", ("Yes" if info["face_pass"] else "No") if have else None,
-                    info["created"].replace("T", " ") if have else None, p["band"], m.get("monk_band"),
-                    f'=IF(K{cr}="","",K{cr}-J{cr})', None, kept.get(14), kept.get(15), kept.get(16),
-                    info["named"].resolve().relative_to(PREVIEW_DIR.parent).as_posix() if have else None]
-            for j, v in enumerate(vals, 1):
-                c = comps.cell(row=cr, column=j, value=v)
-                c.font = INPUT if j in COMPOSITE_INPUT_COLS else CALC
-                c.border, c.alignment = BOX, TOP
-                if j in COMPOSITE_INPUT_COLS:
-                    c.fill = FILL_ME
-            comps.row_dimensions[cr].height = 82
-            if have:
-                fit_row(comps, cr, place_image(comps, info["named"], f"M{cr}"), "M")
-                link(comps.cell(row=cr, column=17), vals[16])
-            cr += 1
+BY_ID = {p["id"]: p for p in ALL}
+order = {p["id"]: i for i, p in enumerate(ALL)}
+for name, info in sorted(COMPOSITED.items(), key=lambda kv: (order.get(kv[1]["person"], 999), kv[0])):
+    p = BY_ID.get(info["person"])
+    if p is None:
+        continue
+    img, label = info["image"], "TKM camera, 1:1"
+    have = bool(info and info["named"].exists())
+    m = MEASURED.get((name, info["named"].parent), {}) if have else {}
+    kept = CARRY["Composites"].get(name, {})
+    vals = [name, p["id"], p["pool"], img, p["head"] if img == "Headgear" else "None", label,
+            "Generated" if have else "Not yet", ("Yes" if info["face_pass"] else "No") if have else None,
+            info["created"].replace("T", " ") if have else None, p["band"], m.get("monk_band"),
+            f'=IF(K{cr}="","",K{cr}-J{cr})', None, kept.get(14), kept.get(15), kept.get(16),
+            info["named"].resolve().relative_to(PREVIEW_DIR.parent).as_posix() if have else None]
+    for j, v in enumerate(vals, 1):
+        c = comps.cell(row=cr, column=j, value=v)
+        c.font = INPUT if j in COMPOSITE_INPUT_COLS else CALC
+        c.border, c.alignment = BOX, TOP
+        if j in COMPOSITE_INPUT_COLS:
+            c.fill = FILL_ME
+    comps.row_dimensions[cr].height = 82
+    if have:
+        fit_row(comps, cr, place_image(comps, info["named"], f"M{cr}"), "M")
+        link(comps.cell(row=cr, column=17), vals[16])
+    cr += 1
 CLAST = cr - 1
 comps.freeze_panes = f"B{RS_HDR + 1}"
 comps.auto_filter.ref = f"A{RS_HDR}:Q{CLAST}"
