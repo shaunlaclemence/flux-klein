@@ -15,3 +15,6 @@ __pycache__/
 
 # Excel lock files
 ~$*
+
+# Real TKM camera frames show real people: keep them local
+references/tkm_camera/

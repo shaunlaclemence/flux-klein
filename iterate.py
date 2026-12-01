@@ -727,20 +727,28 @@ def cmd_composite(args):
             if not stills:
                 print(f"  {pid} {img}: no still yet ({info['file']}), skipped")
                 continue
-            prompt = base
-            if img == "Headgear":
-                item = p["head"].lower()
-                prompt = prompt.replace("the same clothes as in image 2.",
-                                        f"the same clothes as in image 2, and the same {item} as in image 2, worn "
-                                        f"exactly the same way and kept clearly visible.")
-            elif img == "Accessory":
-                item = p["acc"].lower()
-                prompt = prompt.replace("the same clothes as in image 2.",
-                                        f"the same clothes as in image 2, and the same {item} as in image 2, "
-                                        f"kept clearly visible.")
+            def with_item(text):
+                """The swap prompt, also asking to keep the variant's headgear or accessory."""
+                if img == "Headgear":
+                    return text.replace("the same clothes as in image 2.",
+                                        f"the same clothes as in image 2, and the same {p['head'].lower()} as in "
+                                        f"image 2, worn exactly the same way and kept clearly visible.")
+                if img == "Accessory":
+                    return text.replace("the same clothes as in image 2.",
+                                        f"the same clothes as in image 2, and the same {p['acc'].lower()} as in "
+                                        f"image 2, kept clearly visible.")
+                return text
+
             for angle in angles:
-                code, photo = COMPOSITE_ANGLES[angle]
-                scene = cached_ref(args.round, photos / photo, (args.size, args.size))
+                if angle == "tkm":   # the real TKM camera frame, 1:1, with its own swap prompt
+                    tk = plan.get("tkm_view") or sys.exit("plan.json has no tkm_view section.")
+                    code, source, prompt = "TKM", HERE / tk["frame"], with_item(tk["swap_prompt"])
+                    if not source.is_file():
+                        sys.exit(f"Missing the TKM camera frame {source} (kept local, not in git).")
+                else:
+                    code, photo = COMPOSITE_ANGLES[angle]
+                    source, prompt = photos / photo, with_item(base)
+                scene = cached_ref(args.round, source, (args.size, args.size))
                 from PIL import Image
                 with Image.open(scene) as im:
                     w, h = (max(16, round(v / 16) * 16) for v in im.size)
@@ -1194,7 +1202,8 @@ def main():
     co.add_argument("--images", nargs="+", default=["baseline", "headgear"],
                     choices=["baseline", "headgear", "accessory"],
                     help="which of each person's stills to composite (default: baseline headgear)")
-    co.add_argument("--angle", action="append", choices=list(COMPOSITE_ANGLES), help="limit to these angles")
+    co.add_argument("--angle", action="append", choices=list(COMPOSITE_ANGLES) + ["tkm"],
+                    help="limit to these angles (default: the 4 TKM photos); tkm = the real TKM camera frame, 1:1")
     co.add_argument("--seed", type=int, help="default: each person's Image seed from the roster")
     co.add_argument("--size", type=int, default=1024, help="long edge of the composite (default 1024)")
     co.add_argument("--no-face-pass", dest="face_pass", action="store_false", help="skip the face pass")
