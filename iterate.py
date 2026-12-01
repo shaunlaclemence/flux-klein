@@ -936,7 +936,8 @@ def cmd_composite(args):
                 # and keep half of the redraw's own colour, which comes from the person's still.
                 fp = dict(context=float(tk.get("face_context", 3.0)), light=float(tk.get("face_light", 0.6)),
                           colour_match=float(tk.get("face_colour_match", 0.5))) if angle == "tkm" else {}
-                final = face_pass(gen, d, face_template, args.round, player, rec, seed_i, expect_face=expect, **fp) \
+                template_i = tk.get("face_fix", face_template) if angle == "tkm" else face_template
+                final = face_pass(gen, d, template_i, args.round, player, rec, seed_i, expect_face=expect, **fp) \
                     if rec and args.face_pass else None
                 raw_view = None
                 if angle == "tkm":
