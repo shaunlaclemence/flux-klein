@@ -709,6 +709,43 @@ def cmd_tkmview(args):
     print(f"Named copies: {rel(named)}\nContact sheet: {build_sheet(args.round)}")
 
 
+def remove_vignette(image_path, frame_path, out_path):
+    """Put back the original frame's pixels where Klein added a black ring or rounded black corners to a real camera
+    frame. Only near-black pixels that are connected to the image edge and much darker than the same spot in the
+    frame are replaced, with a soft edge, so dark clothing or skin inside the picture is never touched."""
+    import cv2
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    img = Image.open(image_path).convert("RGB")
+    ref = Image.open(frame_path).convert("RGB").resize(img.size, Image.Resampling.LANCZOS)
+    a, b = np.asarray(img, dtype=np.float64), np.asarray(ref, dtype=np.float64)
+    h, w = a.shape[:2]
+    lum = lambda arr: arr @ np.array([0.2126, 0.7152, 0.0722])
+    ys, xs = np.mgrid[0:h, 0:w]
+    border = np.minimum(np.minimum(xs, w - 1 - xs), np.minimum(ys, h - 1 - ys))      # px to the nearest edge
+    corner = np.hypot((xs - w / 2) / (w / 2), (ys - h / 2) / (h / 2)) > 1.15
+    # The ring is almost pure black and hugs the border or fills the corners; dark skin, hair and shadow aren't.
+    black = (lum(a) < 14) & (lum(a) < 0.4 * lum(b)) & ((border < 0.08 * min(w, h)) | corner)
+    count, labels = cv2.connectedComponents(black.astype(np.uint8), connectivity=8)
+    edge = set(np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))) - {0}
+    dark = np.isin(labels, list(edge))
+    # Along the bottom edge the original frame shows its own player, so fill from the new picture's neighbouring
+    # pixels there (inpainting) instead of pasting the old player back in; elsewhere use the original frame.
+    bottom = ys > 0.85 * h
+    fill = b.copy()
+    hole = (dark & bottom).astype(np.uint8)
+    if hole.any():
+        painted = cv2.inpaint(np.clip(a, 0, 255).astype(np.uint8),
+                              cv2.dilate(hole, np.ones((5, 5), np.uint8)), 7, cv2.INPAINT_TELEA)
+        fill[bottom] = painted[bottom]
+    mask = Image.fromarray((dark * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(9)) \
+        .filter(ImageFilter.GaussianBlur(4))
+    m = np.asarray(mask, dtype=np.float64)[..., None] / 255
+    Image.fromarray(np.clip(a * (1 - m) + fill * m, 0, 255).astype(np.uint8)).save(out_path)
+    return float(dark.mean())
+
+
 def cmd_composite(args):
     """Swap roster people into the 4 TKM camera views (Prompt C's job), then run the face pass on each."""
     plan = read_json(PLAN_PATH, None)
@@ -756,7 +793,7 @@ def cmd_composite(args):
                     code, source, prompt = "TKM", HERE / tk["frame"], with_item(tk["swap_prompt"])
                     if not source.is_file():
                         sys.exit(f"Missing the TKM camera frame {source} (kept local, not in git).")
-                    box = tk.get("size_wide", args.size)
+                    box = args.size
                 else:
                     code, photo = COMPOSITE_ANGLES[angle]
                     source, prompt, box = photos / photo, with_item(base), args.size
@@ -771,18 +808,15 @@ def cmd_composite(args):
                 expect = tuple(tk["face"]) if angle == "tkm" and tk.get("face") else None
                 final = face_pass(gen, d, face_template, args.round, player, rec, seed, expect_face=expect) \
                     if rec and args.face_pass else None
-                if angle == "tkm" and tk.get("crop"):
-                    # Cut the 1:1 crop around the player, as the best-moments model does from the camera frame.
+                raw_view = None
+                if angle == "tkm":
+                    # Klein adds a black ring or black corners to the real frame whatever the prompt says.
                     whole = final or raw
-                    cropped = whole.with_name(f"{whole.stem}_1x1.png")
-                    with Image.open(whole) as im:
-                        l, t, r, b = tk["crop"]
-                        cw, ch = im.size
-                        im.crop((round(l * cw), round(t * ch), round(r * cw), round(b * ch))).save(cropped)
-                    final = cropped if final else None
-                    raw_view = cropped if not final else None
-                else:
-                    raw_view = None
+                    clean = whole.with_name(f"{whole.stem}_nv.png")
+                    if not clean.exists():
+                        share = remove_vignette(whole, source, clean)
+                        print(f"    removed the added vignette ({share:.1%} of the image)")
+                    final, raw_view = (clean, None) if final else (None, clean)
                 name = f"{pid}_PF1-{code}_{info['code']}_SYN_T01"
                 named.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(final or raw_view or raw, named / f"{name}.png")
