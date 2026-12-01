@@ -439,13 +439,18 @@ if TONES != list(range(1, 11)):
 # One shared prompt per variant gave everyone the same star tattoo, the same piercing layout (rings at the eye
 # corners) and the same tongue-out face. Each person now gets their own detail, from lists of realistic options,
 # spread so that people in a pool repeat as little as possible. Its own random stream, so nothing else moves.
+# Real face-tattoo designs, drawn as a tattoo artist would, not simple marks: dots and plain shapes came out as
+# scattered spots (review, Dec 1). No lettering, which the model garbles.
 TATTOOS = [
-    "a small black cross tattoo just below the outer corner of the left eye",
-    "three small black dots close together in a short vertical line on the left cheekbone only",
-    "a small outlined heart tattoo on the left cheekbone",
-    "a small black teardrop tattoo just under the left eye",
-    "a thin line of black script lettering along the left cheekbone",
-    "a small black crescent moon tattoo by the outer corner of the left eye",
+    "a small fine-line black rose tattoo with a short stem and two leaves, about the size of a coin, on the left "
+    "cheekbone",
+    "a small black swallow bird tattoo in flight, wings spread, traditional tattoo style with bold outlines and "
+    "solid black fill, on the left cheekbone",
+    "a small black spider-web tattoo fanning out from the outer corner of the left eye",
+    "a small outlined butterfly tattoo with fine-line wing detail on the left cheekbone",
+    "a small black lightning-bolt tattoo with a crisp outline and solid fill on the left cheekbone",
+    "a small black anchor tattoo with a rope curling around it, traditional tattoo style, on the left cheekbone",
+    "a small ornate black cross tattoo with flared ends just below the outer corner of the left eye",
 ]
 PIERCINGS = [
     "a small silver hoop in the left earlobe and a small silver stud higher up the same ear",
