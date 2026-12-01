@@ -528,7 +528,7 @@ def find_face_near(path, expect):
 
 
 def paste_face(photo_path, face_path, box, face, out_path, light=0.6, assume_in_place=False, colour_match=1.0,
-               mask_box=(0.62, 0.85, 0.75)):
+               mask_box=(0.62, 0.85, 0.75), register=False):
     """Shrink the redrawn crop back into the photo inside a soft oval around the face, with the
     colour matched to the original so the skin tone does not shift. The redraw is first scaled and
     shifted so its face sits exactly on the original face. Returns False, writing nothing, if the
@@ -540,6 +540,74 @@ def paste_face(photo_path, face_path, box, face, out_path, light=0.6, assume_in_
     left, top, side = box
     cx, cy, fs = face[0] - left, face[1] - top, face[2]
     redraw = Image.open(face_path).convert("RGB")
+    old = photo.crop((left, top, left + side, top + side))
+    aligned = register_redraw(old, redraw, cx, cy, fs) if register else None
+    if aligned is not None:
+        new = aligned
+    else:
+        new = place_redraw(photo, redraw, face_path, box, cx, cy, fs, assume_in_place)
+        if new is None:
+            return False
+    mask = Image.new("L", (side, side), 0)
+    # mask_box: the blend oval's half-width, reach above and reach below the face centre, in face sizes.
+    mw, mt, mb = mask_box
+    ImageDraw.Draw(mask).ellipse((cx - mw * fs, cy - mt * fs, cx + mw * fs, cy + mb * fs), fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(0.12 * fs))
+    return blend_face(photo, new, old, mask, box, fs, out_path, light, colour_match)
+
+
+def register_redraw(old, redraw, cx, cy, fs):
+    """Line the redrawn crop up with the original crop by image registration (OpenCV ECC, affine) on everything
+    but the face, which is what the redraw changes. Klein shifts and rescales the framing slightly when it redraws;
+    the face detectors missed that on tilted-back faces and caps, and the misaligned paste ghosted a second cap
+    brim. Returns the redraw warped onto the original crop, or None if the registration didn't converge."""
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    side = old.width
+    n = 384
+    s = n / side
+    g_old = cv2.cvtColor(np.asarray(old.resize((n, n), Image.Resampling.LANCZOS)), cv2.COLOR_RGB2GRAY)
+    g_new = cv2.cvtColor(np.asarray(redraw.resize((n, n), Image.Resampling.LANCZOS)), cv2.COLOR_RGB2GRAY)
+    keep = np.full((n, n), 255, np.uint8)
+    cv2.ellipse(keep, (round(cx * s), round(cy * s)), (round(0.5 * fs * s), round(0.65 * fs * s)), 0, 0, 360, 0, -1)
+    warp = np.eye(2, 3, dtype=np.float32)
+    try:
+        for level in (4, 2, 1):   # coarse to fine, so shifts of a few percent of the crop are caught
+            m = n // level
+            a = cv2.resize(g_old, (m, m), interpolation=cv2.INTER_AREA).astype(np.float32)
+            b = cv2.resize(g_new, (m, m), interpolation=cv2.INTER_AREA).astype(np.float32)
+            k = cv2.resize(keep, (m, m), interpolation=cv2.INTER_NEAREST)
+            warp[:, 2] *= 1 if level == 4 else 2
+            cc, warp = cv2.findTransformECC(a, b, warp, cv2.MOTION_AFFINE,
+                                            (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 200, 1e-5), k, 5)
+    except cv2.error:
+        print("    registration didn't converge; falling back to the face detectors")
+        return None
+    scale = float(np.sqrt(abs(np.linalg.det(warp[:, :2]))))
+    shift = float(np.hypot(*warp[:, 2])) / s
+    if cc < 0.6 or not 0.85 <= scale <= 1.18 or shift > 0.6 * fs:
+        print(f"    registration unreliable (match {cc:.2f}, scale {scale:.2f}); falling back to the face detectors")
+        return None
+    print(f"    redraw registered: shift {shift:.0f} px, scale {scale:.3f}, match {cc:.2f}")
+    full = warp.copy()
+    full[:, 2] /= s
+    big = np.asarray(redraw.resize((side, side), Image.Resampling.LANCZOS))
+    out = cv2.warpAffine(big, full, (side, side), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                         borderMode=cv2.BORDER_CONSTANT)
+    # Any edge the warp leaves empty is filled from the original.
+    filled = cv2.warpAffine(np.full((side, side), 255, np.uint8), full, (side, side),
+                            flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP)
+    out = np.where(filled[..., None] > 0, out, np.asarray(old))
+    return Image.fromarray(out.astype(np.uint8))
+
+
+def place_redraw(photo, redraw, face_path, box, cx, cy, fs, assume_in_place):
+    """Line the redraw up by its detected face (scale and shift). Returns the placed crop, or None."""
+    from PIL import Image
+
+    left, top, side = box
     k = side / redraw.width
     found = find_face_near(face_path, (cx / k, cy / k, fs / k))
     if not found and assume_in_place:
@@ -548,13 +616,13 @@ def paste_face(photo_path, face_path, box, face, out_path, light=0.6, assume_in_
         found = (cx / k, cy / k, fs / k)
     if not found:
         print("    no face found in the redraw; not used")
-        return False
+        return None
     nx, ny, nfs = found[0] * k, found[1] * k, found[2] * k
     scale = fs / nfs
     if not 0.75 <= scale <= 1.33 or abs(nx - cx) > 0.5 * fs or abs(ny - cy) > 0.5 * fs:
         if not assume_in_place:
             print(f"    redrawn face moved or resized too much (scale {scale:.2f}); not used")
-            return False
+            return None
         # Known layout (the TKM frame): the redraw covers the whole frame and keeps its framing, so a size
         # disagreement is the detectors (big hair throws them), not the redraw. Take the face as unmoved.
         print(f"    detectors disagree on the face size (scale {scale:.2f}); assuming the redraw kept it in place")
@@ -564,12 +632,16 @@ def paste_face(photo_path, face_path, box, face, out_path, light=0.6, assume_in_
     new = Image.new("RGB", (side, side))
     new.paste(photo.crop((left, top, left + side, top + side)))
     new.paste(big, (round(cx - nx * scale), round(cy - ny * scale)))
-    old = photo.crop((left, top, left + side, top + side))
-    mask = Image.new("L", (side, side), 0)
-    # mask_box: the blend oval's half-width, reach above and reach below the face centre, in face sizes.
-    mw, mt, mb = mask_box
-    ImageDraw.Draw(mask).ellipse((cx - mw * fs, cy - mt * fs, cx + mw * fs, cy + mb * fs), fill=255)
-    mask = mask.filter(ImageFilter.GaussianBlur(0.12 * fs))
+    return new
+
+
+def blend_face(photo, new, old, mask, box, fs, out_path, light, colour_match):
+    """Blend the aligned redraw (new) over the original crop (old) inside mask, with the scene's light, colour and
+    grain, and save the photo with it pasted back."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    left, top, side = box
     m = np.asarray(mask, dtype=np.float64)[..., None] / 255
     a, b = np.asarray(new, dtype=np.float64), np.asarray(old, dtype=np.float64)
     weight = m.sum() or 1
@@ -677,11 +749,13 @@ def face_pass(gen, d, template, round_name, player, r, seed, size=1024, light=0.
     redrawn = make_image(gen, {}, round_name, player, f"{r['shot']}_face", f"{r['variant']}", template,
                          seed, [crop, identity], size, size, d["steps"], d["guidance"])
     tag = f"_m{round(mask_box[0] * 100)}-{round(mask_box[1] * 100)}" if mask_box else ""
+    tag += "_r" if expect_face else ""   # aligned by registration (paste_face register=True)
     out = photo.with_name(f"{photo.stem}_f{redrawn.stem.split('_')[1]}_l{round(light * 100)}{tag}.png")
     if out.exists():
         return out
     if not paste_face(photo, redrawn, (left, top, side), face, out, light, assume_in_place=bool(expect_face),
-                      colour_match=colour_match, **({"mask_box": tuple(mask_box)} if mask_box else {})):
+                      colour_match=colour_match, register=bool(expect_face),
+                      **({"mask_box": tuple(mask_box)} if mask_box else {})):
         return None
     rec = dict(r, variant=f"{r['variant']}f", image=rel(out), refs=[rel(photo), rel(redrawn)],
                created=dt.datetime.now().isoformat(timespec="seconds"), face_box=[left, top, side])

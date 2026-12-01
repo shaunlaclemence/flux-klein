@@ -220,13 +220,14 @@
     "vignette_note": "Klein adds a black ring or rounded black corners to this frame whatever the prompt says; composite removes it afterwards by putting the original frame back where the image turned black at the edges.",
     "seed_overrides": {
       "P0037_PF1-TKM_BASE_SYN_T01": 1433134166,
-      "P0002_PF1-TKM_BASE_SYN_T01": 609144522,
+      "P0002_PF1-TKM_BASE_SYN_T01": 88460689,
       "P0003_PF1-TKM_BASE_SYN_T01": 1070287728,
       "P0003_PF1-TKM_HEAD-BEANIE_SYN_T01": 639480276,
       "P0018_PF1-TKM_BASE_SYN_T01": 1003361451,
-      "P0018_PF1-TKM_HEAD-CAPBACK_SYN_T01": 829617218
+      "P0018_PF1-TKM_HEAD-CAPBACK_SYN_T01": 829617218,
+      "P0019_PF1-TKM_HEAD-HIJAB_SYN_T01": 841793822
     },
-    "seed_overrides_note": "Per-image seeds that replace a failed generation (composite uses them instead of the person's Image seed). P0037 baseline: a blue smear beside her face in the raw swap. 2026-12-01: P0002 baseline (lost the man bun), P0003 both (weak likeness, tanned), P0018 both (green cast, added freckles).",
+    "seed_overrides_note": "Per-image seeds that replace a failed generation (composite uses them instead of the person's Image seed). P0037 baseline: a blue smear beside her face in the raw swap. 2026-12-01: P0002 baseline (lost the man bun), P0003 both (weak likeness, tanned), P0018 both (green cast, added freckles). Then P0002 baseline again (still a low ponytail), P0019 hijab (grey hair at the hijab edge in the swap).",
     "pad": 128,
     "pad_note": "Pixels of mirrored edge added on every side before the swap and cut off after it. Klein reads the frame's wide-angle bend as a fisheye and draws a dark image circle at the corners; with the extension, those corners fall outside the kept square, so the result is the true 1:1 frame.",
     "face_context": 3.0,
@@ -243,10 +244,10 @@
     "face_fix": "Edit image 1, a crop from a real photo of a person standing in an arcade. This is a small retouch, not a new portrait: keep the exact framing and composition of image 1, with the head at the same position and the same size in the frame, turned at the same angle, and looking in the same direction. Only correct the face so it has the facial features of the person in image 2, {person}: the same eyes, eye shape and eye colour, eyebrows, nose, lips, jawline, face shape and skin tone. The face shape, jaw width, cheeks, nose and eyes must match image 2 exactly, as must the skin colour and complexion; do not add moles, freckles or marks that are not in image 2. Both eyes are natural, evenly shaped and sharp, with clear irises and round pupils. Use image 2 only for who the person is, not for its lighting: image 2 is a studio photo with flat, even front light, and none of that studio light, glow or smooth retouched skin may appear. Light the face exactly like the rest of image 1: harsh overhead fluorescent ceiling lights from above, brighter forehead and nose bridge, darker eye sockets, shadows under the brows, nose, lips and chin, the same colour cast, contrast and exposure as the neck and background of image 1, with real skin texture, pores, phone-camera noise and slight softness matching image 1. Everything else in image 1 stays exactly the same: hairstyle, hair, ears, neck, clothing, body, background, lighting, colours and photo grain. Realistic, unretouched candid photo.",
     "face_fix_note": "The face-pass prompt for the TKM view: the shared swap.face_fix plus stricter likeness wording (the redraw had kept a sculpted jaw and added moles). Image 2 here is a close-up of the face cut from the roster still.",
     "face_mask_headgear": [
-      0.55,
-      0.45,
+      0.42,
+      0.4,
       0.75
     ],
-    "face_mask_headgear_note": "For headgear images, the face pass blends its redraw only in an oval this wide, this far above and this far below the face centre (in face sizes), so the cap, beanie or hijab from the swap stays untouched. The default oval (0.62, 0.85, 0.75) reaches the hairline: it ghosted a second cap brim on P0002 and showed grey hair under P0019's hijab."
+    "face_mask_headgear_note": "For headgear images, the face pass blends its redraw only in an oval this wide, this far above and this far below the face centre (in face sizes), so the cap, beanie or hijab from the swap stays untouched. Kept to the inner face, as the redraw can drop the headwear and show hair at the temples. The default oval (0.62, 0.85, 0.75) reaches the hairline: it ghosted a second cap brim on P0002 and showed grey hair under P0019's hijab."
   }
 }
