@@ -628,6 +628,21 @@ def face_pass(gen, d, template, round_name, player, r, seed, size=1024, light=0.
     photo = HERE / r["image"]
     identity = HERE / r["refs"][-1]          # the identity image the swap used
     if expect_face:
+        # The roster still is a waist-up shot where the face is only ~200 px; give the redraw a close-up of the face
+        # from it instead, so it has the person's features in detail.
+        idf = find_face(identity)
+        if idf:
+            close = RUNS / round_name / "_refs" / f"idface_{identity.stem}.png"
+            if not close.exists():
+                close.parent.mkdir(parents=True, exist_ok=True)
+                with Image.open(identity) as im:
+                    side = min(int(idf[2] * 2.4), *im.size)
+                    l = int(min(max(idf[0] - side / 2, 0), im.width - side))
+                    t = int(min(max(idf[1] - side * 0.45, 0), im.height - side))
+                    im.convert("RGB").crop((l, t, l + side, t + side)).resize((768, 768),
+                                                                              Image.Resampling.LANCZOS).save(close)
+            identity = close
+    if expect_face:
         # A known layout (the TKM frame): measure the face near where it should be, with the same detector the
         # redraw is checked with, so both sizes agree. The general detector boxed a tilted-back face with its
         # hair and forehead (1.3x too big), which then made a good redraw look resized.
