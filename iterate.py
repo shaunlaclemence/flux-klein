@@ -815,6 +815,14 @@ def cmd_composite(args):
                 continue
             def with_item(text):
                 """The swap prompt, also asking to keep the variant's headgear or accessory."""
+                if img == "Headgear" and p["head"] == "Hijab":
+                    # "The exact hairstyle and hair colour of image 2" made Klein show the hair and wear the hijab
+                    # as a neck scarf, so a hijab swap asks for no hair at all.
+                    return text.replace("hairstyle, hair colour, ", "").replace(
+                        "the same clothes as in image 2.",
+                        "the same clothes as in image 2, and the same hijab as in image 2, wrapped closely around "
+                        "the head and covering all of the hair, the ears and the neck exactly as in image 2, with "
+                        "none of their hair showing, not a scarf around the neck.")
                 if img == "Headgear":
                     return text.replace("the same clothes as in image 2.",
                                         f"the same clothes as in image 2, and the same {p['head'].lower()} as in "
@@ -840,11 +848,15 @@ def cmd_composite(args):
                 with Image.open(scene) as im:
                     w, h = (max(16, round(v / 16) * 16) for v in im.size)
                 shot = f"{angle}_{info['code'].lower()}"
-                raw = make_image(gen, {}, args.round, player, shot, "C", prompt, seed, [scene, stills[-1]],
+                name = f"{pid}_PF1-{code}_{info['code']}_SYN_T01"
+                # A per-image seed from plan.json replaces a failed generation for good, so later reruns with the
+                # person's own seed don't bring the failed one back.
+                seed_i = args.seed if args.seed is not None else int(tk.get("seed_overrides", {}).get(name, seed))
+                raw = make_image(gen, {}, args.round, player, shot, "C", prompt, seed_i, [scene, stills[-1]],
                                  w, h, d["steps"], d["guidance"])
                 rec = next((r for r in reversed(read_manifest(args.round)) if r["image"] == rel(raw)), None)
                 expect = tuple(tk["face"]) if angle == "tkm" and tk.get("face") else None
-                final = face_pass(gen, d, face_template, args.round, player, rec, seed, expect_face=expect) \
+                final = face_pass(gen, d, face_template, args.round, player, rec, seed_i, expect_face=expect) \
                     if rec and args.face_pass else None
                 raw_view = None
                 if angle == "tkm":
@@ -855,14 +867,13 @@ def cmd_composite(args):
                         share = remove_vignette(whole, source, clean, face=tk.get("face"))
                         print(f"    removed the added vignette ({share:.1%} of the image)")
                     final, raw_view = (clean, None) if final else (None, clean)
-                name = f"{pid}_PF1-{code}_{info['code']}_SYN_T01"
                 named.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(final or raw_view or raw, named / f"{name}.png")
                 save_measurement(named / f"{name}.png")
                 log = read_json(log_path, {})
                 log[name] = {"person": pid, "image": img, "angle": angle, "still": rel(stills[-1]),
                              "raw": rel(raw), "final": rel(final or raw_view or raw), "face_pass": bool(final),
-                             "seed": seed, "created": dt.datetime.now().isoformat(timespec="seconds")}
+                             "seed": seed_i, "created": dt.datetime.now().isoformat(timespec="seconds")}
                 write_json(log_path, log)
     print(f"Named copies: {rel(named)}\nContact sheet: {build_sheet(args.round)}")
 

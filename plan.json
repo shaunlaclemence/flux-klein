@@ -217,6 +217,10 @@
       0.245
     ],
     "face_note": "Where the player's face is in the frame (centre x, centre y, size, as fractions of the side). The face pass uses it when the detector can't find a face tilted back and looking up.",
-    "vignette_note": "Klein adds a black ring or rounded black corners to this frame whatever the prompt says; composite removes it afterwards by putting the original frame back where the image turned black at the edges."
+    "vignette_note": "Klein adds a black ring or rounded black corners to this frame whatever the prompt says; composite removes it afterwards by putting the original frame back where the image turned black at the edges.",
+    "seed_overrides": {
+      "P0037_PF1-TKM_BASE_SYN_T01": 1433134166
+    },
+    "seed_overrides_note": "Per-image seeds that replace a failed generation (composite uses them instead of the person's Image seed). P0037 baseline: a blue smear beside her face in the raw swap."
   }
 }
