@@ -216,7 +216,7 @@
       0.31,
       0.245
     ],
-    "face_note": "Where the player's face is in the frame (centre x, centre y, size, as fractions of the side). The face pass uses it when the detector can't find a face tilted back and looking up. face_context: the face pass redraws a crop this many times the face size (3, not the default 6, as the face is big here: more detail, better likeness). face_colour_match: how much of the redrawn face's colour is matched to the swap (0.5 keeps half of the still's own skin tone).",
+    "face_note": "Where the player's face is in the frame (centre x, centre y, size, as fractions of the side). The face pass uses it when the detector can't find a face tilted back and looking up. face_context: the face pass redraws a crop this many times the face size (3, not the default 6, as the face is big here: more detail, better likeness). face_colour_match: how much of the redrawn face's colour is matched to the swap (0.5 keeps half of the still's own skin tone). face_light: how much of the swap's own light and shade is kept on the redrawn face (0.3 here, 0.6 elsewhere): the swap's shading carried back a sculpted jaw and tan that weren't the person's.",
     "vignette_note": "Klein adds a black ring or rounded black corners to this frame whatever the prompt says; composite removes it afterwards by putting the original frame back where the image turned black at the edges.",
     "seed_overrides": {
       "P0037_PF1-TKM_BASE_SYN_T01": 1433134166
@@ -225,6 +225,7 @@
     "pad": 128,
     "pad_note": "Pixels of mirrored edge added on every side before the swap and cut off after it. Klein reads the frame's wide-angle bend as a fisheye and draws a dark image circle at the corners; with the extension, those corners fall outside the kept square, so the result is the true 1:1 frame.",
     "face_context": 3.0,
-    "face_colour_match": 0.5
+    "face_colour_match": 0.3,
+    "face_light": 0.3
   }
 }

@@ -689,8 +689,8 @@ def roster_player(pid, p):
             "person": f"a {p['years']}-year-old {p['heritage']} {word} with {p['skin']}, {p['hair']}",
             "outfit": p["top"],
             # A swap otherwise keeps the stand-in's body: a slim woman came out with a man's shoulders and arms.
-            "build": ("their own slim, feminine build, with narrower shoulders and slimmer arms than the man in "
-                      "image 1, not muscular" if p["gender"] == "Female" else
+            "build": ("their own slim, feminine build: shoulders clearly narrower than the man's in image 1, thin "
+                      "arms with no visible muscle, and the shirt hanging loosely on them" if p["gender"] == "Female" else
                       "their own natural build, no more muscular than the person in image 2"),
             "intended_identity": f"{p['years']} {p['heritage']} {word}, Monk {p['monk_tone_target']}"}
 
@@ -887,7 +887,7 @@ def cmd_composite(args):
                 expect = tuple(tk["face"]) if angle == "tkm" and tk.get("face") else None
                 # On the TKM frame the face is big, so redraw a tighter crop (more face detail, better likeness)
                 # and keep half of the redraw's own colour, which comes from the person's still.
-                fp = dict(context=float(tk.get("face_context", 3.0)),
+                fp = dict(context=float(tk.get("face_context", 3.0)), light=float(tk.get("face_light", 0.6)),
                           colour_match=float(tk.get("face_colour_match", 0.5))) if angle == "tkm" else {}
                 final = face_pass(gen, d, face_template, args.round, player, rec, seed_i, expect_face=expect, **fp) \
                     if rec and args.face_pass else None
