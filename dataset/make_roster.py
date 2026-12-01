@@ -111,11 +111,18 @@ HEAD = [
 ]
 EXP = [  # label, code, still change (prompt B), video wording (prompt D)
     ("Neutral", "EXP-NEUTRAL", "give them a neutral, focused expression", "neutral, focused expression"),
-    ("Laughing", "EXP-LAUGH", "make them laugh with the mouth open", "they smile, then laugh loudly with their mouth open"),
-    ("Shouting / celebrating", "EXP-CELEBRATE", "make them shout in celebration with both fists raised",
+    # Laughing squeezed the eyes shut to dark slits (review, Nov 30), so the eyes stay open and visible.
+    ("Laughing", "EXP-LAUGH", "make them laugh with the mouth open, with the eyes still open and clearly visible, "
+                              "irises and whites showing, not squeezed shut",
+     "they smile, then laugh loudly with their mouth open"),
+    ("Shouting / celebrating", "EXP-CELEBRATE", "make them shout in celebration with both fists raised, with the "
+                                                "eyes open and visible",
      "they shout and raise both fists in celebration"),
-    ("Concentrating", "EXP-CONCENTRATE", "make them concentrate hard with the tongue slightly out",
-     "they concentrate with their tongue out"),
+    # The shared tongue-out wording gave every person the same pulled face; each person now gets their own way of
+    # concentrating (Roster "Concentrating detail"), and this is only the fallback.
+    ("Concentrating", "EXP-CONCENTRATE", "make them concentrate hard, lips pressed together, brows slightly lowered, "
+                                         "eyes fixed on something just below the camera",
+     "they concentrate hard on the game"),
     ("Frustrated", "EXP-FRUSTRATED", "make them frown in frustration", "they concentrate, then frown in frustration"),
     ("Eyes closed", "EXP-EYESCLOSED", "close their eyes", "they blink and close their eyes briefly"),
 ]
@@ -428,6 +435,68 @@ if TONES != list(range(1, 11)):
         fix_headwear_heritage(people, rng3, keep=LOCKED)
     ALL = dev + gold
 
+# ---------------------------------------------------------------- per-person variant details
+# One shared prompt per variant gave everyone the same star tattoo, the same piercing layout (rings at the eye
+# corners) and the same tongue-out face. Each person now gets their own detail, from lists of realistic options,
+# spread so that people in a pool repeat as little as possible. Its own random stream, so nothing else moves.
+TATTOOS = [
+    "a small black cross tattoo just below the outer corner of the left eye",
+    "three small black dots in a short line on the left cheekbone",
+    "a small outlined heart tattoo on the left cheekbone",
+    "a small black teardrop tattoo just under the left eye",
+    "a thin line of black script lettering along the left cheekbone",
+    "a small black crescent moon tattoo by the outer corner of the left eye",
+]
+PIERCINGS = [
+    "a small silver stud in the left nostril",
+    "a thin silver hoop through the edge of the left nostril",
+    "three small silver rings along the outer edge of the left ear and a small stud in the earlobe",
+    "a thin silver ring at the left side of the lower lip",
+]
+CONCENTRATING = [
+    "make them concentrate hard, lips pressed together, brows slightly lowered, eyes fixed on something just below "
+    "the camera",
+    "make them concentrate, gently biting their lower lip, eyes focused and narrowed a little",
+    "make them concentrate with just the tip of the tongue poking out of one corner of the mouth, lips mostly closed",
+    "make them concentrate with a slight squint and pursed lips, the head tilted a little forward",
+]
+HIJAB_COLOURS = ["black", "beige", "olive green", "burgundy", "dusty pink", "charcoal grey", "cream", "navy"]
+BIG_HAIR = ("afro", "locs", "dreadlocks", "braids", "puff", "bun", "voluminous", "long ", "shoulder-length")
+
+
+def spread(people, wanted, options, rng, key, phrase):
+    """Give each wanted person an option, shuffled once, cycling so repeats are as rare as possible."""
+    opts = options[:]
+    rng.shuffle(opts)
+    for i, p in enumerate(sorted((p for p in people if wanted(p)), key=lambda p: p["id"])):
+        p[key] = phrase(opts[i % len(opts)])
+
+
+rng5 = random.Random(SEED + 5)
+for people in (dev, gold):
+    for p in people:
+        p["acc_detail"] = p["conc_detail"] = p["head_detail"] = ""
+    spread(people, lambda p: p["acc"] == "Face tattoo", TATTOOS, rng5, "acc_detail",
+           lambda t: f"add {t}, one single small tattoo; the right cheek stays bare")
+    spread(people, lambda p: p["acc"] == "Piercings", PIERCINGS, rng5, "acc_detail",
+           lambda t: f"add {t}; no other piercings, and nothing on or near the eyes or eyebrows")
+    spread(people, lambda p: "Concentrating" in (p["exp1"], p["exp2"]), CONCENTRATING, rng5, "conc_detail",
+           lambda t: t)
+    for p in people:
+        if p["head"] == "Hijab":
+            # A hijab in the same colour family as the top melted into it (navy on a red hoodie's hood).
+            colour = next(c for c in HIJAB_COLOURS if c not in p["top"])
+            p["head_detail"] = (f"add a {colour} hijab wrapped closely around the head, covering all of the hair, the "
+                                f"ears and the neck, draped over the shoulders on top of the clothes as a separate "
+                                f"fabric, with no hair or bun showing")
+        elif p["head"] in ("Cap forwards", "Cap backwards", "Beanie") and any(w in p["hair"] for w in BIG_HAIR):
+            # The cap sat inside a big afro with hair poking through it.
+            item = {"Cap forwards": "a plain black baseball cap worn forwards",
+                    "Cap backwards": "a plain black baseball cap worn backwards",
+                    "Beanie": "a grey knitted beanie pulled down over the hair"}[p["head"]]
+            p["head_detail"] = (f"add {item}, sitting on top of the head with the hair pressed down under it and "
+                                f"showing below it at the sides and back; no hair through or over the cap")
+
 # ---------------------------------------------------------------- python-side checks (also re-checked by formulas)
 PER_BAND = {"Dev": len(dev) // len(TONES), "Golden": len(gold) // len(TONES)}
 for people, mins in ((dev, None), (gold, {"h": 4, "a": 2, "hd": 2, "e": 3})):
@@ -565,6 +634,8 @@ cols = ["Person ID", "Pool", "Golden version", "Monk band", "Skin wording", "Gen
         "Hair", "Top", "Height band", "Accessory", "Headgear", "Expression 1", "Expression 2", "Camera", "Take",
         "Prompt A (base person)", "Age (years)", "Image seed"]
 widths = [10, 8, 9, 7, 26, 8, 11, 20, 40, 40, 12, 14, 15, 20, 20, 8, 6, 90, 8, 12]
+DETAIL_COLS = {22: ("Accessory detail", "acc_detail"), 23: ("Concentrating detail", "conc_detail"),
+               24: ("Headgear detail", "head_detail")}
 header(roster, RH, cols, widths)
 first = RH + 1
 for i, p in enumerate(ALL):
@@ -591,7 +662,7 @@ for i, p in enumerate(ALL):
     roster.row_dimensions[rr].height = 42
 last = first + len(ALL) - 1
 roster.freeze_panes = roster.cell(row=first, column=2)
-roster.auto_filter.ref = f"A{RH}:U{last}"
+roster.auto_filter.ref = f"A{RH}:X{last}"
 roster.cell(row=RH, column=19).comment = Comment(
     "One exact age inside the age band. Prompt A uses it: the model drifts young on a range like '30-44 year old'.", "Claude")
 roster.cell(row=RH, column=20).comment = Comment(
@@ -654,6 +725,25 @@ for i, p in enumerate(ALL):
     fit_row(roster, rr, place_image(roster, found[-1], cell.coordinate), get_column_letter(PREVIEW_COL))
     previews += 1
 print(f"previews: {previews}")
+# Per-person variant wording, used by the Label sheet's prompts instead of the shared Codes wording when filled.
+for col, (title, key) in DETAIL_COLS.items():
+    hc = roster.cell(row=RH, column=col, value=title)
+    hc.font, hc.fill, hc.border = HDR_FONT, HDR_FILL, BOX
+    hc.alignment = Alignment(wrap_text=True, vertical="center")
+    roster.column_dimensions[get_column_letter(col)].width = 44
+    for i, p in enumerate(ALL):
+        c = roster.cell(row=first + i, column=col, value=p[key] or None)
+        c.font, c.border, c.alignment = INPUT, BOX, WRAP
+        c.fill = GOLD_FILL if p["pool"] == "Golden" else DEV_FILL
+roster.cell(row=RH, column=22).comment = Comment(
+    "This person's own tattoo or piercing wording (Prompt B). Blank = the shared wording on the Codes sheet. "
+    "Varied per person: one shared prompt gave everyone the same star tattoo and the same piercing layout.", "Claude")
+roster.cell(row=RH, column=23).comment = Comment(
+    "How this person concentrates (Prompt B), used when Concentrating is one of their expressions. Varied per "
+    "person: one shared tongue-out prompt gave everyone the same face.", "Claude")
+roster.cell(row=RH, column=24).comment = Comment(
+    "This person's own headgear wording when the shared one fails: a hijab colour that contrasts with the top, or "
+    "a cap or beanie that sits on top of big hair instead of inside it. Blank = the Codes wording.", "Claude")
 roster.cell(row=RH, column=16).comment = Comment(
     "Doc 2.3: PF + player position. PF1 is a placeholder: set each person's player-facing camera once TKM confirms positions.", "Claude")
 roster.cell(row=RH, column=8).comment = Comment(
@@ -718,16 +808,21 @@ for i, p in enumerate(ALL):
             vid = f'={L_VID(chr(34) + "Baseline" + chr(34))}'
         elif img == "Accessory":
             variant, acc, head, exp = L_CODE(R("L")), R("L"), '"None"', '"Neutral"'
-            still = "=" + PB.format(x=L_STILL(R("L")))
+            still = "=" + PB.format(x=f'IF({R("V")}<>"",{R("V")},{L_STILL(R("L"))})')
             vid = f'={L_VID(chr(34) + "Baseline" + chr(34))}'
         elif img == "Headgear":
             variant, acc, head, exp = L_CODE(R("M")), '"None"', R("M"), '"Neutral"'
-            still = "=" + PB.format(x=L_STILL(R("M")))
+            still = "=" + PB.format(x=f'IF({R("X")}<>"",{R("X")},{L_STILL(R("M"))})')
             vid = f'={L_VID(chr(34) + "Baseline" + chr(34))}'
         else:
             col = "N" if img.endswith("1") else "O"
             variant, acc, head, exp = L_CODE(R(col)), '"None"', '"None"', R(col)
-            still = "=" + PB.format(x=L_STILL(R(col)))
+            # Own concentrating wording; and from 45 up, open-mouth expressions keep age-right teeth (a 63-year-old
+            # celebrated with a young person's perfect teeth).
+            change = (f'IF(AND({R(col)}="Concentrating",{R("W")}<>""),{R("W")},{L_STILL(R(col))})'
+                      f'&IF(AND({R("S")}>=45,OR({R(col)}="Laughing",{R(col)}="Shouting / celebrating")),'
+                      f'", keeping their own natural, age-appropriate teeth and mouth","")')
+            still = "=" + PB.format(x=change)
             vid = f"={L_VID(R(col))}"
         row = [
             f'=IFERROR({R("A")}&"_"&{R("P")}&"_"&F{lr}&"_SYN_"&{R("Q")},"Check codes")',
