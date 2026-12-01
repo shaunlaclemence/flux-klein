@@ -527,7 +527,7 @@ def find_face_near(path, expect):
     return median([f[0] for f in found]), median([f[1] for f in found]), median([f[2] for f in found])
 
 
-def paste_face(photo_path, face_path, box, face, out_path, light=0.6):
+def paste_face(photo_path, face_path, box, face, out_path, light=0.6, assume_in_place=False):
     """Shrink the redrawn crop back into the photo inside a soft oval around the face, with the
     colour matched to the original so the skin tone does not shift. The redraw is first scaled and
     shifted so its face sits exactly on the original face. Returns False, writing nothing, if the
@@ -541,6 +541,10 @@ def paste_face(photo_path, face_path, box, face, out_path, light=0.6):
     redraw = Image.open(face_path).convert("RGB")
     k = side / redraw.width
     found = find_face_near(face_path, (cx / k, cy / k, fs / k))
+    if not found and assume_in_place:
+        # A face tilted back defeats the detectors; the face-fix prompt keeps the framing, so take it as unmoved.
+        print("    no face found in the redraw; assuming it stayed where the crop put it")
+        found = (cx / k, cy / k, fs / k)
     if not found:
         print("    no face found in the redraw; not used")
         return False
@@ -605,14 +609,21 @@ def cmd_facefix(args):
     print(f"Contact sheet: {build_sheet(args.round)}")
 
 
-def face_pass(gen, d, template, round_name, player, r, seed, size=1024, light=0.6, context=6.0):
+def face_pass(gen, d, template, round_name, player, r, seed, size=1024, light=0.6, context=6.0, expect_face=None):
     """Redraw the face of manifest record r's swapped photo from the identity it used, then blend it back.
-    Returns the face-passed image's path, or None if no face was found or the redraw didn't line up."""
+    Returns the face-passed image's path, or None if no face was found or the redraw didn't line up.
+    expect_face=(cx, cy, size) as fractions of the photo's width is the fallback when no face is detected
+    (a known pose, such as the TKM frame's player looking up)."""
     from PIL import Image
 
     photo = HERE / r["image"]
     identity = HERE / r["refs"][-1]          # the identity image the swap used
     face = find_face(photo)
+    if not face and expect_face:
+        with Image.open(photo) as im:
+            pw = im.width
+        face = tuple(v * pw for v in expect_face)
+        print(f"  {r['player']} {r['shot']}: no face detected; using the frame's known face position")
     if not face:
         print(f"  {r['player']} {r['shot']}: no face found, skipped")
         return None
@@ -634,7 +645,7 @@ def face_pass(gen, d, template, round_name, player, r, seed, size=1024, light=0.
     out = photo.with_name(f"{photo.stem}_f{redrawn.stem.split('_')[1]}_l{round(light * 100)}.png")
     if out.exists():
         return out
-    if not paste_face(photo, redrawn, (left, top, side), face, out, light):
+    if not paste_face(photo, redrawn, (left, top, side), face, out, light, assume_in_place=bool(expect_face)):
         return None
     rec = dict(r, variant=f"{r['variant']}f", image=rel(out), refs=[rel(photo), rel(redrawn)],
                created=dt.datetime.now().isoformat(timespec="seconds"), face_box=[left, top, side])
@@ -756,8 +767,9 @@ def cmd_composite(args):
                 raw = make_image(gen, {}, args.round, player, shot, "C", prompt, seed, [scene, stills[-1]],
                                  w, h, d["steps"], d["guidance"])
                 rec = next((r for r in reversed(read_manifest(args.round)) if r["image"] == rel(raw)), None)
-                final = face_pass(gen, d, face_template, args.round, player, rec, seed) if rec and args.face_pass \
-                    else None
+                expect = tuple(plan["tkm_view"]["face"]) if angle == "tkm" and plan["tkm_view"].get("face") else None
+                final = face_pass(gen, d, face_template, args.round, player, rec, seed, expect_face=expect) \
+                    if rec and args.face_pass else None
                 name = f"{pid}_PF1-{code}_{info['code']}_SYN_T01"
                 named.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(final or raw, named / f"{name}.png")
