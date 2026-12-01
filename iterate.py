@@ -1030,6 +1030,41 @@ def cmd_skin(args):
           "people with each other as well as with the swatches; two people rating against the swatches decide.")
 
 
+def keep_one_tattoo(edit_path, baseline_path, out_path, fade=0.6):
+    """Klein mirrors a face tattoo onto both cheeks whatever the prompt says. The edit otherwise matches the
+    baseline, so keep the cheek where the edit changed most (the main tattoo) and put the baseline's other cheek
+    back, with a soft edge. Returns which side of the image was kept, or None if no face was found."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+
+    face = find_face(baseline_path)
+    if face is None:
+        return None
+    cx, cy, fs = face
+    a = np.asarray(Image.open(edit_path).convert("RGB"), dtype=np.float64)
+    b = np.asarray(Image.open(baseline_path).convert("RGB").resize((a.shape[1], a.shape[0])), dtype=np.float64)
+    diff = np.abs(a - b).sum(-1)
+    top, bottom = int(cy - 0.35 * fs), int(cy + 0.5 * fs)
+    halves = {"left": (int(cx - 0.75 * fs), int(cx - 0.08 * fs)), "right": (int(cx + 0.08 * fs), int(cx + 0.75 * fs))}
+    change = {side: diff[top:bottom, x0:x1].mean() for side, (x0, x1) in halves.items()}
+    keep = max(change, key=change.get)
+
+    def soft_box(x0, x1):
+        box = Image.new("L", (a.shape[1], a.shape[0]), 0)
+        ImageDraw.Draw(box).rectangle((x0, top, x1, bottom), fill=255)
+        return np.asarray(box.filter(ImageFilter.GaussianBlur(0.06 * fs)), dtype=np.float64)[..., None] / 255
+
+    # Fade the kept tattoo like healed ink: apply only part of the darkening it adds to the baseline skin, so the
+    # skin's own texture and tone carry through it (fresh black ink looked like a sticker).
+    ratio = np.clip((a + 1) / (b + 1), 0.05, 1.0)
+    faded = b * ratio ** fade
+    k = soft_box(*halves[keep])
+    a = a * (1 - k) + faded * k
+    m = soft_box(*halves["right" if keep == "left" else "left"])
+    Image.fromarray(np.clip(a * (1 - m) + b * m, 0, 255).astype(np.uint8)).save(out_path)
+    return keep
+
+
 def cmd_roster(args):
     path = HERE / args.roster
     people = read_roster(path)
@@ -1073,6 +1108,10 @@ def cmd_roster(args):
             else:   # paired variant: Prompt B edits the baseline, so only one thing changes
                 out = make_image(gen, {}, args.round, player, img["code"].lower(), "B", img["prompt"], seed,
                                  [baseline], w, h, d["steps"], d["guidance"])
+                if img["code"] == "ACC-TATTOO":
+                    one = out.with_name(f"{out.stem}_onecheek_faded.png")
+                    if one.exists() or keep_one_tattoo(out, baseline, one):
+                        out = one
             if i in images:
                 named.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(out, named / f"{img['file']}.png")

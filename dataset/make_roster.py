@@ -482,7 +482,10 @@ for people in (dev, gold):
     for p in people:
         p["acc_detail"] = p["conc_detail"] = p["head_detail"] = ""
     spread(people, lambda p: p["acc"] == "Face tattoo", TATTOOS, rng5, "acc_detail",
-           lambda t: f"add {t}, one single small tattoo; the right cheek stays bare")
+           lambda t: f"add {t}, one single small tattoo; the right cheek stays bare. It is a healed tattoo several "
+                     f"years old: slightly faded dark grey-blue ink that sits in the skin and follows the curve of "
+                     f"the cheek, with the skin's pores and texture showing through and slightly soft edges, not a "
+                     f"fresh, jet-black sticker")
     spread(people, lambda p: p["acc"] == "Piercings", PIERCINGS, rng5, "acc_detail",
            lambda t: f"add {t}; no other piercings, and nothing on or near the eyes or eyebrows")
     spread(people, lambda p: "Concentrating" in (p["exp1"], p["exp2"]), CONCENTRATING, rng5, "conc_detail",
