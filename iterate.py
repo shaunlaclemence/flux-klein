@@ -618,12 +618,19 @@ def face_pass(gen, d, template, round_name, player, r, seed, size=1024, light=0.
 
     photo = HERE / r["image"]
     identity = HERE / r["refs"][-1]          # the identity image the swap used
-    face = find_face(photo)
-    if not face and expect_face:
+    if expect_face:
+        # A known layout (the TKM frame): measure the face near where it should be, with the same detector the
+        # redraw is checked with, so both sizes agree. The general detector boxed a tilted-back face with its
+        # hair and forehead (1.3x too big), which then made a good redraw look resized.
         with Image.open(photo) as im:
             pw = im.width
-        face = tuple(v * pw for v in expect_face)
-        print(f"  {r['player']} {r['shot']}: no face detected; using the frame's known face position")
+        expected = tuple(v * pw for v in expect_face)
+        face = find_face_near(photo, expected)
+        if not face:
+            face = expected
+            print(f"  {r['player']} {r['shot']}: no face detected; using the frame's known face position")
+    else:
+        face = find_face(photo)
     if not face:
         print(f"  {r['player']} {r['shot']}: no face found, skipped")
         return None
