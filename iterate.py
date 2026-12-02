@@ -962,7 +962,9 @@ def cmd_composite(args):
     if unknown:
         sys.exit(f"Not in the roster: {', '.join(unknown)}")
     angles = args.angle or list(COMPOSITE_ANGLES)
-    images = [{"baseline": "Baseline", "headgear": "Headgear", "accessory": "Accessory"}[i] for i in args.images]
+    images = [image.title() for image in args.images]
+    if any(image.startswith("Expression ") for image in images) and angles != ["tkm"]:
+        sys.exit("Expression composites require --angle tkm.")
     gen = Generator(args.offload)
     named = RUNS / args.round / "named"
     log_path = named / "composites.json"
@@ -996,6 +998,18 @@ def cmd_composite(args):
                     return text.replace("the same clothes as in image 2.",
                                         f"the same clothes as in image 2, and the same {p['acc'].lower()} as in "
                                         f"image 2, kept clearly visible.")
+                if img.startswith("Expression "):
+                    if info["code"] == "EXP-CELEBRATE":
+                        text = text.replace(
+                            "upright, arms forward,",
+                            "upright, with both fists raised to match the celebration in image 2,",
+                        )
+                    return text.replace(
+                        "The eyes look just above the camera and slightly to their right, at a screen a little above eye level, not up at the ceiling and not into the lens. Mouth closed.",
+                        "Match the expression in image 2 exactly, including the brows, whether the eyes are open or "
+                        "closed, and the shape and opening of the mouth. If the eyes are open, direct their gaze "
+                        "just above the camera toward the cabinet screen.",
+                    )
                 return text
 
             for angle in angles:
@@ -1053,6 +1067,18 @@ def cmd_composite(args):
                 fp = dict(context=float(tk.get("face_context", 3.0)), light=float(tk.get("face_light", 0.6)),
                           colour_match=float(tk.get("face_colour_match", 0.5))) if angle == "tkm" else {}
                 template_i = tk.get("face_fix", face_template) if angle == "tkm" else face_template
+                if angle == "tkm" and img.startswith("Expression "):
+                    template_i = template_i.replace(
+                        "Both eyes are natural, evenly shaped and sharp, with clear irises and round pupils.",
+                        "Preserve the expression from image 2 exactly, including the brows, eyelid opening, "
+                        "lip shape and jaw opening. Preserve closed eyes or an open mouth when present.",
+                    )
+                if angle == "tkm" and img == "Accessory":
+                    template_i = template_i.replace(
+                        "Both eyes are natural, evenly shaped and sharp, with clear irises and round pupils.",
+                        f"Keep the exact {p['acc'].lower()} shown in image 2, including its location and shape. "
+                        "Keep naturally visible eyes and preserve any lenses, shadows, or reflections over them.",
+                    )
                 if angle == "tkm" and info["code"].startswith("HEAD") and tk.get("face_mask_headgear"):
                     # Blend the redrawn face only up to the brows, so the swap's cap, beanie or hijab stays as it
                     # is: the full oval ghosted a second cap brim and let hair show through a hijab.
@@ -1550,8 +1576,8 @@ def main():
     co.add_argument("--round", required=True)
     co.add_argument("--person", required=True, action="append", help="person IDs from the roster (repeatable)")
     co.add_argument("--images", nargs="+", default=["baseline", "headgear"],
-                    choices=["baseline", "headgear", "accessory"],
-                    help="which of each person's stills to composite (default: baseline headgear)")
+                    choices=["baseline", "headgear", "accessory", "expression 1", "expression 2"],
+                    help="which stills to composite; expressions require --angle tkm (default: baseline headgear)")
     co.add_argument("--angle", action="append", choices=list(COMPOSITE_ANGLES) + ["tkm"],
                     help="limit to these angles (default: the 4 TKM photos); tkm = the real TKM camera frame, 1:1")
     co.add_argument("--seed", type=int, help="default: each person's Image seed from the roster")
