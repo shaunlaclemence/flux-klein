@@ -999,6 +999,11 @@ def cmd_composite(args):
                                         f"the same clothes as in image 2, and the same {p['acc'].lower()} as in "
                                         f"image 2, kept clearly visible.")
                 if img.startswith("Expression "):
+                    # Prompt B already specifies each expression and what the eyes and mouth should do.
+                    _, marker, direction = (info["prompt"] or "").partition("Change only one thing: ")
+                    if marker:
+                        direction = direction.partition(". Same pose, lighting and background.")[0].rstrip(".")
+                        text = f"Required expression: {direction}. " + text
                     if info["code"] == "EXP-CELEBRATE":
                         text = text.replace(
                             "upright, arms forward,",
