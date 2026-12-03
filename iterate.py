@@ -1481,7 +1481,7 @@ def main():
     r.add_argument("--only-custom", action="store_true", help="skip plan.json variants, run only --prompt")
     r.add_argument("--variants", type=int, nargs="+", help="run only these plan.json variant numbers")
     r.add_argument("--scene-ref", action="append", default=[],
-                   help="extra scene reference image for --prompt variants, e.g. references/cabinet_side.webp")
+                   help="extra scene reference image for --prompt variants, e.g. legacy/references/cabinet_side.webp")
     r.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
     gen_opts(r)
     r.set_defaults(func=cmd_run)

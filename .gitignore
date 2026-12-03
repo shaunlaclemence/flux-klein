@@ -5,8 +5,9 @@
 runs/
 tests/
 
-# Loose one-off images in the root (picks live in selected/)
+# Loose one-off images in the root (picks live in selected/), and the ones moved to legacy/
 /*.png
+/legacy/*.png
 
 # Python
 __pycache__/
