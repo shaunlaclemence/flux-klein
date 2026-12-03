@@ -21,22 +21,13 @@
 # ///
 """Prompt iteration pipeline for the Persona Card likeness test set.
 
-Shots follow the test plan: portrait -> gameplay -> dim -> alt. Prompts live in plan.json.
+Generates the roster people (`roster`), their real TKM cabinet camera views (`tkmview`, `composite`), the pose
+illustrations (`illustrate`) and the portrait shot (`run`, `pick`, `batch`). Prompts live in plan.json.
+The older work on the 4 cabinet photo angles (swaps, gameplay shots, `edit`) is in legacy/.
 
-    # 1. Try every portrait prompt for a development player, 2 seeds, at 768 px for speed
-    uv run iterate.py run --round r1 --player P001 --shot portrait --seeds 1 2 --size 768
-
-    # 2. Open runs/r1/index.html, choose the best image, then pick it (and promote its prompt)
-    uv run iterate.py pick --round r1 --player P001 --shot portrait --variant 2 --seed 1 --promote
-
-    # 3. Next shot uses the picked portrait as its reference
-    uv run iterate.py run --round r2 --player P001 --shot gameplay --seeds 1 2
-
-    # Try your own prompt without editing plan.json ({person} is filled from the player)
-    uv run iterate.py run --round r3 --player P001 --shot gameplay --prompt "the same person ..." --only-custom
-
-    # 4. When every shot has a promoted prompt, generate the full set in one go
-    uv run iterate.py batch --round final --seed 1
+    uv run iterate.py roster --round p3 --person P0001 --images baseline headgear
+    uv run iterate.py composite --round t5 --person P0001 --images baseline headgear
+    uv run iterate.py run --round r13 --player P001 --shot portrait --seeds 1 2 --size 768
 
 Every image is logged to runs/<round>/manifest.jsonl with player ID, pool, condition,
 model, prompt and seed, as the test plan requires. Golden players are refused by `run`
@@ -59,7 +50,7 @@ PLAN_PATH = HERE / "plan.json"
 RUNS = HERE / "runs"
 SELECTED = HERE / "selected"
 SELECTED_PATH = SELECTED / "selected.json"
-SHOT_ORDER = ["portrait", "gameplay", "dim", "alt"]
+SHOT_ORDER = ["portrait"]
 
 
 # ---------- files ----------
@@ -253,9 +244,7 @@ def cmd_run(args):
 def cmd_pick(args):
     plan = read_json(PLAN_PATH, None)
     get_player(plan, args.player)
-    swap = swap_slots(plan).get(args.shot)
-    if not swap:
-        get_shot(plan, args.shot)
+    get_shot(plan, args.shot)
     matches = [r for r in read_manifest(args.round)
                if r["player"] == args.player and r["shot"] == args.shot
                and r["variant"] == args.variant and r["seed"] == args.seed]
@@ -273,12 +262,8 @@ def cmd_pick(args):
     write_json(SELECTED_PATH, selected)
     print(f"Picked {rec['image']} as {args.player} {args.shot} -> {rel(dest)}")
     if args.promote:
-        if swap:
-            plan["swap"]["best"][swap["kind"]] = rec.get("variant_spec", rec["template"])
-            label = f"{swap['kind']} swap"
-        else:
-            plan["shots"][args.shot]["best"] = rec.get("variant_spec", rec["template"])
-            label = args.shot
+        plan["shots"][args.shot]["best"] = rec.get("variant_spec", rec["template"])
+        label = args.shot
         write_json(PLAN_PATH, plan)
         print(f"Promoted its prompt as the best {label} prompt in plan.json")
 
@@ -315,17 +300,26 @@ def cmd_sheet(args):
     print(f"Contact sheet: {build_sheet(args.round)}")
 
 
-# ---------- person swap in real cabinet photos ----------
+# ---------- reference images ----------
 
-def swap_slots(plan):
-    return plan.get("swap", {}).get("slots", {})
+def prepare_reference(source, destination, max_size):
+    """Save source as an sRGB PNG no larger than max_size, upright (EXIF) and with its colour profile applied."""
+    import io
+    from PIL import Image, ImageCms, ImageOps
+
+    with Image.open(source) as original:
+        image = ImageOps.exif_transpose(original).convert("RGB")
+        image.thumbnail(max_size, Image.Resampling.LANCZOS)
+        profile = original.info.get("icc_profile")
+        if profile:
+            image = ImageCms.profileToProfile(image, io.BytesIO(profile), ImageCms.createProfile("sRGB"))
+        image.save(destination, format="PNG")
+    return image.size
 
 
 def cached_ref(round_name, source, box):
     """Downscale a reference photo once per round (orientation and colour profile fixed).
     Returns the cached copy's path; the name carries the source and size, so it never goes stale."""
-    from edit_photos import prepare_reference
-
     dest = RUNS / round_name / "_refs" / f"{source.stem}_{short_hash(rel(source))}_{box[0]}x{box[1]}.png"
     if not dest.exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -333,144 +327,7 @@ def cached_ref(round_name, source, box):
     return dest
 
 
-def random_slots(photos, pid, counts, seed):
-    """Pick photos at random from with_person/<kind>/<angle>/, spreading picks across camera angles.
-    The pick depends only on --random-seed and the player, so a rerun picks the same photos."""
-    rng = random.Random(f"{seed}:{pid}")
-    slots = {}
-    for kind, n in counts.items():
-        by_angle = {}
-        for p in sorted((photos / "with_person" / kind).rglob("*.png")):
-            by_angle.setdefault(p.parent.name, []).append(p)
-        angles = list(by_angle)
-        rng.shuffle(angles)
-        for i in range(min(n, sum(map(len, by_angle.values())))):
-            # One photo per angle first; only reuse an angle once every angle has been used.
-            for angle in angles[i % len(angles):] + angles[:i % len(angles)]:
-                free = [p for p in by_angle[angle] if p not in [s["_path"] for s in slots.values()]]
-                if free:
-                    break
-            scene = rng.choice(free)
-            empty = sorted((photos / "no_person" / angle).glob("*.png"))
-            if not empty:
-                sys.exit(f"No empty photo in {photos / 'no_person' / angle} for {scene.name}")
-            name = f"{angle}{'_pose' if kind == 'pose' else ''}_{scene.stem.replace('IMG_', '')}"
-            slots[name] = {"kind": kind, "scene": scene.relative_to(photos).as_posix(),
-                           "background": empty[0].relative_to(photos).as_posix(), "_path": scene}
-    return slots
-
-
-def parse_variants(values, kinds):
-    """--variants 6 runs variant 6 of every kind; --variants neutral=6 pose=3 sets each kind."""
-    if values is None:
-        return None
-    chosen = {k: set() for k in kinds}
-    for v in values:
-        kind, _, num = v.rpartition("=")
-        if not num.isdigit() or (kind and kind not in chosen):
-            sys.exit(f"--variants takes numbers or kind=number with a kind from: {', '.join(kinds)}")
-        for k in ([kind] if kind else kinds):
-            chosen[k].add(int(num))
-    return chosen
-
-
-def cmd_swap(args):
-    from PIL import Image
-
-    plan = read_json(PLAN_PATH, None)
-    cfg = plan.get("swap") or sys.exit("plan.json has no swap section.")
-    photos = HERE / cfg["photos"]
-    randomised = args.random_neutral or args.random_pose
-    if randomised and args.slot:
-        sys.exit("Use --slot or --random-neutral/--random-pose, not both.")
-    slots = list(dict.fromkeys(args.slot)) if args.slot else list(cfg["slots"])
-    for slot in [] if randomised else slots:
-        if slot not in cfg["slots"]:
-            sys.exit(f"Unknown slot {slot}. Slots: {', '.join(cfg['slots'])}")
-        for key in ("scene", "background"):
-            if not (photos / cfg["slots"][slot][key]).is_file():
-                sys.exit(f"{slot}: missing {key} photo {photos / cfg['slots'][slot][key]}")
-    if args.size < 64 or args.size % 16:
-        sys.exit("--size must be at least 64 and a multiple of 16")
-    wanted = parse_variants(args.variants, list(cfg["variants"]))
-    kinds_used = ({k for k, n in (("neutral", args.random_neutral), ("pose", args.random_pose)) if n}
-                  if randomised else {cfg["slots"][s]["kind"] for s in slots})
-    if args.best:
-        unpromoted = sorted(kinds_used - {k for k, v in cfg["best"].items() if v})
-        if unpromoted:
-            sys.exit(f"No promoted swap prompt for: {', '.join(unpromoted)}. Promote one with `pick --promote`.")
-    portrait_files = {}
-    for item in args.portrait_file or []:
-        pid, _, path = item.partition("=")
-        if not path or not (HERE / path).is_file():
-            sys.exit(f"--portrait-file needs PLAYER=path to an existing image, got {item!r}")
-        portrait_files[pid] = HERE / path
-    selected = read_json(SELECTED_PATH, {})
-    d = plan["defaults"]
-    portrait_cfg = plan["shots"]["portrait"]
-    portrait_prompt = portrait_cfg.get("best") or portrait_cfg["variants"][0]
-
-    def variants_for(kind):
-        if args.best:
-            return [("best", cfg["best"][kind])]
-        return [(i, t) for i, t in enumerate(cfg["variants"][kind]) if wanted is None or i in wanted[kind]]
-
-    gen = Generator(args.offload)
-    for pid in args.player:
-        player = get_player(plan, pid)
-        if player["pool"] == "golden" and not args.allow_golden:
-            sys.exit(f"{pid} is a golden player and must stay out of prompt tuning.")
-        slot_specs = (random_slots(photos, pid, {"neutral": args.random_neutral, "pose": args.random_pose},
-                                   args.random_seed)
-                      if randomised else {s: cfg["slots"][s] for s in slots})
-        if args.dry_run:
-            source = f"file {portrait_files[pid]}" if pid in portrait_files else args.portrait
-            print(f"{pid}, seeds {args.seeds}: portrait ({source}), then")
-            for slot, spec in slot_specs.items():
-                with Image.open(photos / spec["scene"]) as im:
-                    scale = min(args.size / max(im.size), 1)
-                    w, h = (max(16, round(v * scale / 16) * 16) for v in im.size)
-                chosen = variants_for(spec["kind"])
-                for i, t in chosen:
-                    if isinstance(t, dict) and t.get("background") is False:
-                        refs = f"image 1 {spec['scene']}  image 2 portrait"
-                    else:
-                        refs = f"image 1 {spec['scene']}  image 2 {spec['background']}  image 3 portrait"
-                    print(f"  {slot:15} {spec['kind']:8} {w}x{h}  v{i}  {refs}")
-            continue
-        for seed in args.seeds:
-            # 1. The persona portrait: a given file, generated fresh for this seed, or the one already picked.
-            if pid in portrait_files:
-                portrait = portrait_files[pid]
-            elif args.portrait == "selected":
-                entry = selected.get(pid, {}).get("portrait")
-                if not entry:
-                    sys.exit(f"{pid}: no picked portrait. Drop --portrait selected to generate one.")
-                portrait = HERE / entry["image"]
-            else:
-                portrait = make_image(gen, plan, args.round, player, "portrait", "best", portrait_prompt, seed,
-                                      [], d["width"], d["height"], d["steps"], d["guidance"])
-            identity = cached_ref(args.round, portrait, (args.identity_size, args.identity_size))
-
-            # 2. One swap per camera slot, using that portrait.
-            for slot, spec in slot_specs.items():
-                box = (args.size, args.size)
-                scene = cached_ref(args.round, photos / spec["scene"], box)
-                background = cached_ref(args.round, photos / spec["background"], box)
-                with Image.open(scene) as im:
-                    w, h = (max(16, round(v / 16) * 16) for v in im.size)
-                for variant, template in variants_for(spec["kind"]):
-                    # A variant can be {"prompt": ..., "background": false} to leave out the empty
-                    # photo; its prompt then calls the portrait image 2 instead of image 3.
-                    use_background = not (isinstance(template, dict) and template.get("background") is False)
-                    refs = [scene, background, identity] if use_background else [scene, identity]
-                    make_image(gen, plan, args.round, player, slot, variant, template, seed,
-                               refs, w, h, d["steps"], d["guidance"])
-    if not args.dry_run:
-        print(f"Contact sheet: {build_sheet(args.round)}")
-
-
-# ---------- face pass on swapped photos ----------
+# ---------- face pass on composited photos ----------
 
 def find_face(path):
     """(cx, cy, size) of the face in an image, or None. Several OpenCV Haar detectors vote; the box most
@@ -710,26 +567,6 @@ def blend_face(photo, new, old, mask, box, fs, out_path, light, colour_match):
     return True
 
 
-def cmd_facefix(args):
-    from PIL import Image
-
-    plan = read_json(PLAN_PATH, None)
-    template = plan.get("swap", {}).get("face_fix") or sys.exit("plan.json has no swap.face_fix prompt.")
-    d = plan["defaults"]
-    records = [r for r in read_manifest(args.round)
-               if r["shot"] != "portrait" and not r["shot"].endswith("_face")
-               and not str(r["variant"]).endswith("f")
-               and (not args.player or r["player"] in args.player)
-               and (not args.shot or r["shot"] in args.shot)]
-    if not records:
-        sys.exit(f"No swapped images in round {args.round} match --player/--shot.")
-    gen = Generator(args.offload)
-    for r in records:
-        face_pass(gen, d, template, args.round, get_player(plan, r["player"]), r, args.seed, args.size,
-                  args.light, args.context)
-    print(f"Contact sheet: {build_sheet(args.round)}")
-
-
 def face_pass(gen, d, template, round_name, player, r, seed, size=1024, light=0.6, context=6.0, expect_face=None,
               colour_match=1.0, mask_box=None):
     """Redraw the face of manifest record r's swapped photo from the identity it used, then blend it back.
@@ -802,16 +639,7 @@ def face_pass(gen, d, template, round_name, player, r, seed, size=1024, light=0.
     return out
 
 
-# ---------- roster people composited into the real cabinet camera views ----------
-
-# One neutral TKM photo per camera angle, with the code used in file names (PF1 = placeholder camera).
-COMPOSITE_ANGLES = {
-    "low_left": ("LL", "with_person/neutral/low_left/IMG_0627.png"),
-    "high_left": ("HL", "with_person/neutral/high_left/IMG_0629.png"),
-    "low_right": ("LR", "with_person/neutral/low_right/IMG_0622.png"),
-    "high_right": ("HR", "with_person/neutral/high_right/IMG_0626.png"),
-}
-
+# ---------- roster people composited into the real TKM cabinet camera view ----------
 
 def roster_player(pid, p):
     """A roster person as the player dict make_image and fill() expect: {person} and {outfit} for prompts."""
@@ -950,21 +778,16 @@ def remove_vignette(image_path, frame_path, out_path, face=None):
 
 
 def cmd_composite(args):
-    """Swap roster people into the 4 TKM camera views (Prompt C's job), then run the face pass on each."""
+    """Swap roster people into the real TKM camera frame (Prompt C's job), then run the face pass on each."""
     plan = read_json(PLAN_PATH, None)
-    cfg = plan["swap"]
-    base = cfg["variants"]["neutral"][6]["prompt"]          # the promoted neutral swap prompt
-    face_template = cfg["face_fix"]
+    face_template = plan["tkm_view"]["face_fix"]
     d = plan["defaults"]
-    photos = HERE / cfg["photos"]
     people = read_roster(HERE / args.roster)
     unknown = [p for p in args.person if p not in people]
     if unknown:
         sys.exit(f"Not in the roster: {', '.join(unknown)}")
-    angles = args.angle or list(COMPOSITE_ANGLES)
+    angles = ["tkm"]
     images = [image.title() for image in args.images]
-    if any(image.startswith("Expression ") for image in images) and angles != ["tkm"]:
-        sys.exit("Expression composites require --angle tkm.")
     gen = Generator(args.offload)
     named = RUNS / args.round / "named"
     log_path = named / "composites.json"
@@ -1019,14 +842,11 @@ def cmd_composite(args):
 
             for angle in angles:
                 tk = plan.get("tkm_view", {})
-                if angle == "tkm":   # the real TKM camera frame, swapped whole, then cropped 1:1 below
-                    code, source, prompt = "TKM", HERE / tk["frame"], with_item(tk["swap_prompt"])
-                    if not source.is_file():
-                        sys.exit(f"Missing the TKM camera frame {source} (kept local, not in git).")
-                    box = args.size
-                else:
-                    code, photo = COMPOSITE_ANGLES[angle]
-                    source, prompt, box = photos / photo, with_item(base), args.size
+                # the real TKM camera frame, swapped whole, then cropped 1:1 below
+                code, source, prompt = "TKM", HERE / tk["frame"], with_item(tk["swap_prompt"])
+                if not source.is_file():
+                    sys.exit(f"Missing the TKM camera frame {source} (kept local, not in git).")
+                box = args.size
                 scene = cached_ref(args.round, source, (box, box))
                 from PIL import Image
                 slim = tk.get("slim_women") if angle == "tkm" else None
@@ -1413,14 +1233,9 @@ def build_sheet(round_name):
 
     parts = []
     for (pid, shot), recs in groups.items():
-        swap = swap_slots(plan).get(shot)
         if recs[0]["variant"] in ("A", "B"):   # a roster person: Prompt A baseline or Prompt B variant
             goal = (f"{recs[0].get('intended_identity') or ''} · "
                     f"{'baseline (Prompt A)' if shot == 'baseline' else 'paired variant of the baseline (Prompt B)'}")
-        elif swap:
-            goal = f"{swap['kind']} · camera {shot.replace('_pose', '').replace('_', ' ')}. {plan['swap']['goal']}"
-        elif shot not in plan["shots"] and "swap" in plan:   # a randomly picked swap photo
-            goal = f"{'pose' if '_pose_' in shot else 'neutral'} · photo {shot.replace('_', ' ')}. {plan['swap']['goal']}"
         else:
             goal = plan["shots"].get(shot, {}).get("goal", "")
         goal = html.escape(goal)
@@ -1458,8 +1273,6 @@ details{{margin-top:4px}}
 # ---------- CLI ----------
 
 def main():
-    from edit_photos import add_edit_arguments
-
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -1480,8 +1293,7 @@ def main():
     r.add_argument("--prompt", action="append", default=[], help="extra prompt template; {person} is filled in")
     r.add_argument("--only-custom", action="store_true", help="skip plan.json variants, run only --prompt")
     r.add_argument("--variants", type=int, nargs="+", help="run only these plan.json variant numbers")
-    r.add_argument("--scene-ref", action="append", default=[],
-                   help="extra scene reference image for --prompt variants, e.g. legacy/references/cabinet_side.webp")
+    r.add_argument("--scene-ref", action="append", default=[], help="extra scene reference image for --prompt variants")
     r.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
     gen_opts(r)
     r.set_defaults(func=cmd_run)
@@ -1489,7 +1301,7 @@ def main():
     k = sub.add_parser("pick", help="choose an image as a player's reference for the next shot")
     k.add_argument("--round", required=True)
     k.add_argument("--player", required=True)
-    k.add_argument("--shot", required=True, help=f"{', '.join(SHOT_ORDER)}, or a swap slot from plan.json")
+    k.add_argument("--shot", required=True, choices=SHOT_ORDER)
     k.add_argument("--variant", required=True, type=lambda v: v if v == "best" else int(v))
     k.add_argument("--seed", required=True, type=int)
     k.add_argument("--promote", action="store_true", help="also save its prompt as the shot's best prompt")
@@ -1508,45 +1320,6 @@ def main():
     s = sub.add_parser("sheet", help="rebuild a round's contact sheet")
     s.add_argument("--round", required=True)
     s.set_defaults(func=cmd_sheet)
-
-    w = sub.add_parser("swap", help="portrait + person swap into each real cabinet photo slot")
-    w.add_argument("--round", required=True)
-    w.add_argument("--player", required=True, action="append", help="player ID (repeatable)")
-    w.add_argument("--seeds", type=int, nargs="+", default=[1], help="one portrait and one set of swaps per seed")
-    w.add_argument("--slot", action="append", help="limit to these slots from plan.json (repeatable)")
-    w.add_argument("--variants", nargs="+", metavar="N|KIND=N",
-                   help="run only these swap variants: 6 for every kind, or neutral=6 pose=3")
-    w.add_argument("--best", action="store_true", help="use only the promoted swap prompts")
-    w.add_argument("--random-neutral", type=int, default=0, metavar="N",
-                   help="instead of the plan's slots, swap into N random photos from with_person/neutral")
-    w.add_argument("--random-pose", type=int, default=0, metavar="N",
-                   help="and N random photos from with_person/pose (different angles where possible)")
-    w.add_argument("--random-seed", type=int, default=1, help="change to pick different random photos")
-    w.add_argument("--portrait-file", action="append", metavar="PLAYER=PATH",
-                   help="use this image as the player's portrait, e.g. P001=runs/s1/P001/portrait/x.png")
-    w.add_argument("--portrait", choices=["generate", "selected"], default="generate",
-                   help="generate a new portrait per seed (default), or reuse the player's picked one")
-    w.add_argument("--size", type=int, default=1024, help="long edge of the swapped photos (default 1024)")
-    w.add_argument("--identity-size", type=int, default=768, help="portrait reference size (default 768)")
-    w.add_argument("--offload", choices=["auto", "sequential", "model", "none"], default="auto")
-    w.add_argument("--dry-run", action="store_true", help="list what would be made without loading the model")
-    w.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
-    w.set_defaults(func=cmd_swap)
-
-    f = sub.add_parser("facefix", help="redraw the face in each swapped photo from the portrait, then blend it back")
-    f.add_argument("--round", required=True)
-    f.add_argument("--player", action="append", help="limit to these players (repeatable)")
-    f.add_argument("--shot", action="append", help="limit to these swap shots, e.g. low_right_0622 (repeatable)")
-    f.add_argument("--seed", type=int, default=1)
-    f.add_argument("--size", type=int, default=1024, help="size the face crop is redrawn at (default 1024)")
-    f.add_argument("--light", type=float, default=0.6,
-                   help="how much of the original photo's light and shade to keep on the new face, 0 to 1 "
-                        "(default 0.6); higher looks more like the scene, lower keeps more of the redraw")
-    f.add_argument("--context", type=float, default=6.0,
-                   help="crop side as a multiple of the detected face size (default 6.0); smaller crops "
-                        "make Klein re-frame the face as a new headshot")
-    f.add_argument("--offload", choices=["auto", "sequential", "model", "none"], default="auto")
-    f.set_defaults(func=cmd_facefix)
 
     il = sub.add_parser("illustrate", help="draw a player into the greyscale reference pose illustrations")
     il.add_argument("--round", required=True)
@@ -1577,14 +1350,12 @@ def main():
     ro.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
     ro.set_defaults(func=cmd_roster)
 
-    co = sub.add_parser("composite", help="swap roster people into the 4 TKM camera views, with the face pass")
+    co = sub.add_parser("composite", help="swap roster people into the real TKM camera frame, with the face pass")
     co.add_argument("--round", required=True)
     co.add_argument("--person", required=True, action="append", help="person IDs from the roster (repeatable)")
     co.add_argument("--images", nargs="+", default=["baseline", "headgear"],
                     choices=["baseline", "headgear", "accessory", "expression 1", "expression 2"],
-                    help="which stills to composite; expressions require --angle tkm (default: baseline headgear)")
-    co.add_argument("--angle", action="append", choices=list(COMPOSITE_ANGLES) + ["tkm"],
-                    help="limit to these angles (default: the 4 TKM photos); tkm = the real TKM camera frame, 1:1")
+                    help="which stills to composite (default: baseline headgear)")
     co.add_argument("--seed", type=int, help="default: each person's Image seed from the roster")
     co.add_argument("--size", type=int, default=1024, help="long edge of the composite (default 1024)")
     co.add_argument("--no-face-pass", dest="face_pass", action="store_false", help="skip the face pass")
@@ -1610,9 +1381,6 @@ def main():
     sk.add_argument("--round", help="only look in this round (default: newest baseline in any round)")
     sk.add_argument("--roster", default="dataset/EME Persons Dataset.xlsx")
     sk.set_defaults(func=cmd_skin)
-
-    e = sub.add_parser("edit", help="insert a fictional player into real cabinet photos")
-    add_edit_arguments(e, backend="cuda")
 
     args = p.parse_args()
     if args.func is cmd_batch and args.shot:
