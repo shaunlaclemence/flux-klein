@@ -11,6 +11,7 @@
 #   "openpyxl",
 #   "rembg",
 #   "onnxruntime",
+#   "scipy",
 # ]
 #
 # [tool.uv.sources]
@@ -1092,8 +1093,8 @@ def cmd_duotone(args):
     composites = klein_composites(HERE / args.roster) if args.source == "composite" else {}
     gen = Generator(args.offload)
     named = RUNS / args.round / "named"
-    picks_path = RUNS / args.round / "duotones.json"
-    picks = read_json(picks_path, {})
+    picks_path, cards_path = RUNS / args.round / "duotones.json", RUNS / args.round / "cards.json"
+    picks, card_picks = read_json(picks_path, {}), read_json(cards_path, {})
     for pid in chosen:
         p = people.get(pid) or sys.exit(f"Not in the roster: {pid}")
         if p["pool"] == "golden" and not args.allow_golden:
@@ -1118,10 +1119,17 @@ def cmd_duotone(args):
             photo = refs_dir / f"{file}_{args.source}_white.png"
             if not photo.exists():
                 remove_background(source, photo)
-            # the ink is picked once per still and kept, so a rerun uses the same one
-            ink = picks.get(file) or random.Random(f"{file}|{args.pick_seed}").choice(sorted(cfg["inks"]))
-            picks[file] = ink
+            # a random card front, and its colourway as the ink; both are kept, so a rerun uses the same ones.
+            # A still that already has an ink (from before cards were picked) gets a card of that colourway.
+            rng = random.Random(f"{file}|{args.pick_seed}")
+            card = card_picks.get(file)
+            if not card:
+                same = [c for c, k in sorted(cfg["cards"].items()) if k == picks.get(file)]
+                card = rng.choice(same or sorted(cfg["cards"]))
+            ink = picks.get(file) if picks.get(file) == cfg["cards"][card] else cfg["cards"][card]
+            picks[file], card_picks[file] = ink, card
             write_json(picks_path, picks)
+            write_json(cards_path, card_picks)
             with Image.open(photo) as im:                 # same size as the photo, multiples of 16
                 scale = min(args.size / max(im.size), 1)
                 w, h = (max(16, round(v * scale / 16) * 16) for v in im.size)
@@ -1130,7 +1138,12 @@ def cmd_duotone(args):
                              d["steps"], d["guidance"])
             named.mkdir(parents=True, exist_ok=True)
             shutil.copy2(out, named / f"{file}_DUOTONE.png")
-            print(f"    {rel(named / f'{file}_DUOTONE.png')}: {ink}", flush=True)
+            card_png = named / f"{file}_CARD.png"
+            if not card_png.exists() or card_png.stat().st_mtime < out.stat().st_mtime:
+                import compose_card
+                with Image.open(out) as avatar:
+                    compose_card.compose(compose_card.cut_out(avatar), card).save(card_png)
+            print(f"    {rel(named / f'{file}_DUOTONE.png')}: {ink}, on {card}", flush=True)
     print(f"Contact sheet: {build_sheet(args.round)}")
 
 

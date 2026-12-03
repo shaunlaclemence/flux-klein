@@ -10,6 +10,11 @@ Headgear, Expression 1, Expression 2) with three pictures side by side:
   - Duotone avatar: the Klein 4B BF16 composite, background removed, redrawn by Klein 4B as a card avatar (halftone engraving, two
     colours: a random template duotone ink and cream), iterate.py duotone, the newest runs/*/named/<file>_DUOTONE.png;
     the ink's name goes in Details
+  - Persona card front: that avatar composed onto a card front of the same colourway (compose_card.py: card
+    background, avatar, card foreground), the newest runs/*/named/<file>_CARD.png; the card goes in Details
+
+A Prompts sheet holds the duotone prompt (one for every row, only {ink} changes), the ink wordings and the
+card colourways, from plan.json.
 
 The composites and cards are taken from the pictures embedded in the main workbook's Composites sheet
 (columns "Klein 4B BF16 with face pass" and "EME persona card"): most of them were generated on another machine
@@ -90,12 +95,36 @@ def newest(pattern):
     return found[-1] if found else None
 
 
-def duotone_picks():
-    """{still file name: duotone name} from every runs/*/duotones.json, newer rounds winning."""
+def duotone_picks(name="duotones.json"):
+    """{still file name: pick} from every runs/*/<name> (duotones.json: ink, cards.json: card), newer rounds winning."""
     picks = {}
-    for f in sorted(ROOT.glob("runs/*/duotones.json"), key=lambda f: f.stat().st_mtime):
+    for f in sorted(ROOT.glob(f"runs/*/{name}"), key=lambda f: f.stat().st_mtime):
         picks.update(json.loads(f.read_text(encoding="utf-8")))
     return picks
+
+
+def prompts_sheet(ws):
+    """The duotone avatar prompt and its settings, as plan.json has them."""
+    cfg = json.loads((ROOT / "plan.json").read_text(encoding="utf-8"))["duotone"]
+    bold, body = Font(name=FONT, size=11, bold=True), Font(name=FONT, size=10)
+    wrap = Alignment(wrap_text=True, vertical="top")
+    ws.title = "Prompts"
+    ws.column_dimensions["A"].width, ws.column_dimensions["B"].width = 24, 110
+    rows = [("Duotone avatar prompt", None),
+            ("Model", "FLUX.2 [klein] 4B (distilled), 4 steps, guidance 1.0, run locally (iterate.py duotone)"),
+            ("Input", "One image: the Klein 4B BF16 TKM composite with its background removed (rembg u2net). "
+                      "No style reference image."),
+            ("Prompt (every row)", cfg["prompt"]),
+            ("{ink}", "Replaced by the ink of the row's card colourway:"),
+            *[(f"  {k}", v) for k, v in cfg["inks"].items()],
+            ("Card colourways", "Each row picks a random card front and uses its ink (from the template's design PDF):"),
+            *[(f"  {k}", v) for k, v in cfg["cards"].items()],
+            ("Notes", cfg.get("note", ""))]
+    for r, (a, b) in enumerate(rows, 1):
+        ws.cell(row=r, column=1, value=a).font = bold if b is None or not a.startswith("  ") else body
+        if b is not None:
+            ws.cell(row=r, column=2, value=b).font = body
+        ws.cell(row=r, column=1).alignment = ws.cell(row=r, column=2).alignment = wrap
 
 
 def thumb(src):
@@ -151,7 +180,8 @@ def main():
     file_col = comp_head.get("Image file")
 
     ctx = dict(roster=roster, col=col, results=results, comp_rows=comp_rows, comp_head=comp_head, pics=pics,
-               klein_col=klein_col, card_col=card_col, file_col=file_col, duotones=duotone_picks())
+               klein_col=klein_col, card_col=card_col, file_col=file_col, duotones=duotone_picks(),
+               cards=duotone_picks("cards.json"))
     dev = [pid for pid, r in roster.items() if r[col["Pool"]] == "Dev"]
     golden = [pid for pid, r in roster.items() if r[col["Pool"]] == "Golden"]
     wb = Workbook()
@@ -159,6 +189,7 @@ def main():
     # Golden people are numbered on their own, G0001 on. Their TKM composites and persona cards aren't made yet
     # (the golden pool stays out of tuning).
     missing += build_sheet(wb.create_sheet(), "Golden pool", golden, "G", ctx)
+    prompts_sheet(wb.create_sheet())
     wb.save(a.out)
     print(f"{a.out}: dev {len(dev)} people (P0001-P{len(dev):04d}), golden {len(golden)} people "
           f"(G0001-G{len(golden):04d}), {(len(dev) + len(golden)) * len(VARIANTS)} variant rows")
@@ -192,21 +223,22 @@ def build_sheet(ws, name, pids, prefix, ctx):
                 "numbered in roster order (dev P0001 on, golden G0001 on); the blue row gives the roster ID that "
                 "the file names use. Portrait = the roster still; Klein 4B BF16 = the latest TKM camera composite with "
                 "the face pass; EME persona card = the illustrator's card from that composite; Duotone avatar = the "
-                "Klein 4B BF16 composite redrawn by Klein 4B as a halftone card avatar in a random duotone ink (named in Details). "
+                "Klein 4B BF16 composite redrawn by Klein 4B as a halftone card avatar in its card's duotone ink; Persona "
+                "card front = that avatar on the card (ink and card named in Details; prompt on the Prompts sheet). "
                 "Yellow column: your notes.")
     ws["A2"].font = body
     ws["A2"].alignment = Alignment(wrap_text=True, vertical="top")
-    ws.merge_cells("A2:H2")
+    ws.merge_cells("A2:I2")
     ws.row_dimensions[2].height = 54
 
     headers = ["Person / variant", "Details", "Source file", "Portrait", "Klein 4B BF16 (latest)", "EME persona card",
-               "Duotone avatar (Klein 4B)", "Notes"]
+               "Duotone avatar (Klein 4B)", "Persona card front", "Notes"]
     for c, h in enumerate(headers, 1):
         cell = ws.cell(row=4, column=c, value=h)
         cell.font, cell.fill, cell.border = hfont, hfill, box
         cell.alignment = Alignment(vertical="center", wrap_text=True)
     ws.freeze_panes = "A5"
-    widths = {"A": 16, "B": 30, "C": 34, "D": 56, "E": 34, "F": 26, "G": 56, "H": 36}
+    widths = {"A": 16, "B": 30, "C": 34, "D": 56, "E": 34, "F": 26, "G": 34, "H": 24, "I": 36}
     for k, v in widths.items():
         ws.column_dimensions[k].width = v
 
@@ -217,10 +249,10 @@ def build_sheet(ws, name, pids, prefix, ctx):
         ws.cell(row=row, column=1, value=f"{prefix}{n:04d}")
         ws.cell(row=row, column=2, value=f"{get('Gender')}, {get('Age band')}, {get('Heritage (prompt)')}, Monk {get('Monk band')}")
         ws.cell(row=row, column=3, value=f"Roster ID {pid}. Hair: {get('Hair')}. Top: {get('Top')}.")
-        for c in range(1, 9):
+        for c in range(1, 10):
             cell = ws.cell(row=row, column=c)
             cell.font, cell.fill, cell.border, cell.alignment = (pfont if c == 1 else body), pfill, box, wrap
-        ws.merge_cells(start_row=row, start_column=3, end_row=row, end_column=8)
+        ws.merge_cells(start_row=row, start_column=3, end_row=row, end_column=9)
         ws.row_dimensions[row].height = 30
         row += 1
         for v in VARIANTS:
@@ -234,14 +266,18 @@ def build_sheet(ws, name, pids, prefix, ctx):
                 detail = cr[1][comp_head["Headgear"] - 1]
             duo_name = ctx["duotones"].get(fname) if fname else None
             duo = newest(f"runs/*/named/{fname}_DUOTONE.png") if fname else None
+            front = newest(f"runs/*/named/{fname}_CARD.png") if fname else None
             if duo and duo_name:
                 detail = f"{detail}\nDuotone: {duo_name}" if detail else f"Duotone: {duo_name}"
+            card_name = ctx["cards"].get(fname) if fname else None
+            if front and card_name:
+                detail = f"{detail}\nCard: {card_name.replace('_', ' ').title()}"
             ws.cell(row=row, column=2, value=detail or None)
             ws.cell(row=row, column=3, value=fname)
-            for c in range(1, 9):
+            for c in range(1, 10):
                 cell = ws.cell(row=row, column=c)
                 cell.font, cell.border, cell.alignment = body, box, wrap
-            ws.cell(row=row, column=8).fill = note_fill
+            ws.cell(row=row, column=9).fill = note_fill
             # portrait: the newest roster still
             still = newest(f"runs/*/named/{fname}.png") if fname else None
             if still:
@@ -257,7 +293,8 @@ def build_sheet(ws, name, pids, prefix, ctx):
                 card = pics.get((crow, ctx["card_col"]))
             else:
                 klein = card = None
-            for src_img, c, label in [(klein, 5, "Klein composite"), (card, 6, "persona card"), (duo, 7, "duotone avatar")]:
+            for src_img, c, label in [(klein, 5, "Klein composite"), (card, 6, "persona card"), (duo, 7, "duotone avatar"),
+                                      (front, 8, "card front")]:
                 if src_img is not None:
                     place(ws, src_img, row, c)
                 else:

@@ -158,9 +158,24 @@
       "Red": "bright red ink",
       "Dark red": "dark red-brown ink",
       "Green": "emerald green ink",
-      "Dark green": "dark forest green ink",
-      "Teal": "deep teal green ink"
+      "Dark green": "dark forest green ink"
     },
-    "note": "No style reference image: Klein gets only the photo (background removed with rembg u2net) and this prompt. The inks are the template's duotones (the Illustrations/ PNGs in the template zip, copied to references/duotones), described in words; near duplicates (Blue 2, Pink 2, Red 2) are merged. The pick is random per still (seeded, so reruns keep it) and is saved in runs/<round>/duotones.json. The prompt never names glasses: the distilled model ignores negations, and any mention (even 'no glasses') made it draw them."
+    "note": "No style reference image: Klein gets only the photo (background removed with rembg u2net) and this one prompt, the same for every row; only {ink} changes. Each row picks a random card front and uses that card's colourway (cards, from the template's design PDF 'Real People Avatars': e.g. Golf 'faded dark green ink with cream highlights'; Torque's 'racing blue' is the same blue), so the avatar always matches its card. Picks are seeded per still, so reruns keep them, and saved in runs/<round>/duotones.json (ink) and cards.json (card). The card is composed with compose_card.py (card background, avatar, card foreground) as <still>_CARD.png. The prompt never names glasses: the distilled model ignores negations, and any mention (even 'no glasses') made it draw them.",
+    "cards": {
+      "hoops_there_it_is": "Blue",
+      "torque_of_the_town": "Blue",
+      "grab_n_go": "Blue",
+      "punchline": "Blue",
+      "pour_decisions": "Pink",
+      "putt_your_luck": "Pink",
+      "pop_fiction": "Dark red",
+      "mid_range": "Dark red",
+      "rat_pack": "Navy",
+      "class_dismissed": "Dark green",
+      "golf": "Dark green",
+      "loser": "Red",
+      "winner": "Green",
+      "kids": "Green"
+    }
   }
 }
