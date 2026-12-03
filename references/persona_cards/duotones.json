@@ -6,11 +6,11 @@
       "card": "Class Dismissed",
       "folder": "class_dismissed",
       "back": {
-        "file": "class_dismissed/back.png",
+        "file": "class_dismissed_back.png",
         "source": "PNG/Class Dismissed/Showdown.Cards.Templates_CLASS DISMISSED - BACK.png"
       },
       "front": {
-        "file": "class_dismissed/front.png",
+        "file": "class_dismissed_front.png",
         "source": "PNG/Class Dismissed/Showdown.Cards.Templates_CLASS DISMISSED - FRONT.png"
       },
       "duotone": {
@@ -23,11 +23,11 @@
       "card": "Golf",
       "folder": "golf",
       "back": {
-        "file": "golf/back.png",
+        "file": "golf_back.png",
         "source": "PNG/Golf/Showdown.Cards.Templates_GOLF - BACK.png"
       },
       "front": {
-        "file": "golf/front.png",
+        "file": "golf_front.png",
         "source": "PNG/Golf/Showdown.Cards.Templates_GOLF - FRONT.png"
       },
       "duotone": {
@@ -40,11 +40,11 @@
       "card": "Grab n Go",
       "folder": "grab_n_go",
       "back": {
-        "file": "grab_n_go/back.png",
+        "file": "grab_n_go_back.png",
         "source": "PNG/Grab n Go/Showdown.Cards.Templates_GRAB N GO - BACK.png"
       },
       "front": {
-        "file": "grab_n_go/front.png",
+        "file": "grab_n_go_front.png",
         "source": "PNG/Grab n Go/Showdown.Cards.Templates_GRAB N GO - FRONT.png"
       },
       "duotone": {
@@ -57,11 +57,11 @@
       "card": "Hoops There It Is",
       "folder": "hoops_there_it_is",
       "back": {
-        "file": "hoops_there_it_is/back.png",
+        "file": "hoops_there_it_is_back.png",
         "source": "PNG/Hoops there it is/Showdown.Cards.Templates_HOOPS THERE IT IS - BACK.png"
       },
       "front": {
-        "file": "hoops_there_it_is/front.png",
+        "file": "hoops_there_it_is_front.png",
         "source": "PNG/Hoops there it is/Showdown.Cards.Templates_HOOPS THERE IT IS - FRONT.png"
       },
       "duotone": {
@@ -74,11 +74,11 @@
       "card": "Kids",
       "folder": "kids",
       "back": {
-        "file": "kids/back.png",
+        "file": "kids_back.png",
         "source": "PNG/Kids/Showdown.Cards.Templates_KIDS - BACK.png"
       },
       "front": {
-        "file": "kids/front.png",
+        "file": "kids_front.png",
         "source": "PNG/Kids/Showdown.Cards.Templates_KIDS - FRONT.png"
       },
       "duotone": {
@@ -91,11 +91,11 @@
       "card": "Loser",
       "folder": "loser",
       "back": {
-        "file": "loser/back.png",
+        "file": "loser_back.png",
         "source": "PNG/Loser/Showdown.Cards.Templates_LOSER - BACK.png"
       },
       "front": {
-        "file": "loser/front.png",
+        "file": "loser_front.png",
         "source": "PNG/Loser/Showdown.Cards.Templates_LOSER - FRONT.png"
       },
       "duotone": {
@@ -108,11 +108,11 @@
       "card": "Mid Range",
       "folder": "mid_range",
       "back": {
-        "file": "mid_range/back.png",
+        "file": "mid_range_back.png",
         "source": "PNG/Mid Range/Showdown.Cards.Templates_MID RANGE - BACK.png"
       },
       "front": {
-        "file": "mid_range/front.png",
+        "file": "mid_range_front.png",
         "source": "PNG/Mid Range/Showdown.Cards.Templates_MID RANGE - FRONT.png"
       },
       "duotone": {
@@ -125,11 +125,11 @@
       "card": "Pop Fiction",
       "folder": "pop_fiction",
       "back": {
-        "file": "pop_fiction/back.png",
+        "file": "pop_fiction_back.png",
         "source": "PNG/Pop Fiction/Showdown.Cards.Templates_POP FICTION - Back.png"
       },
       "front": {
-        "file": "pop_fiction/front.png",
+        "file": "pop_fiction_front.png",
         "source": "PNG/Pop Fiction/Showdown.Cards.Templates_POP FICTION - FRONT.png"
       },
       "duotone": {
@@ -142,11 +142,11 @@
       "card": "Pour Decisions",
       "folder": "pour_decisions",
       "back": {
-        "file": "pour_decisions/back.png",
+        "file": "pour_decisions_back.png",
         "source": "PNG/Pour Decisions/Showdown.Cards.Templates_POUR DECISIONS - BACK.png"
       },
       "front": {
-        "file": "pour_decisions/front.png",
+        "file": "pour_decisions_front.png",
         "source": "PNG/Pour Decisions/Showdown.Cards.Templates_POUR DECISIONS - FRONT.png"
       },
       "duotone": {
@@ -159,11 +159,11 @@
       "card": "Punchline",
       "folder": "punchline",
       "back": {
-        "file": "punchline/back.png",
+        "file": "punchline_back.png",
         "source": "PNG/Punchline/Showdown.Cards.Templates_PUNCHLINE - BACK.png"
       },
       "front": {
-        "file": "punchline/front.png",
+        "file": "punchline_front.png",
         "source": "PNG/Punchline/Showdown.Cards.Templates_PUNCHLINE - FRONT.png"
       },
       "duotone": {
@@ -176,11 +176,11 @@
       "card": "Putt Your Luck",
       "folder": "putt_your_luck",
       "back": {
-        "file": "putt_your_luck/back.png",
+        "file": "putt_your_luck_back.png",
         "source": "PNG/Putt Your Luck/Showdown.Cards.Templates_PUTT YOUR LUCK - BACK.png"
       },
       "front": {
-        "file": "putt_your_luck/front.png",
+        "file": "putt_your_luck_front.png",
         "source": "PNG/Putt Your Luck/Showdown.Cards.Templates_PUTT YOUR LUCK - FRONT.png"
       },
       "duotone": {
@@ -193,11 +193,11 @@
       "card": "Rat Pack",
       "folder": "rat_pack",
       "back": {
-        "file": "rat_pack/back.png",
+        "file": "rat_pack_back.png",
         "source": "PNG/Rat Pack/Showdown.Cards.Templates_RAT PACK - BACK.png"
       },
       "front": {
-        "file": "rat_pack/front.png",
+        "file": "rat_pack_front.png",
         "source": "PNG/Rat Pack/Showdown.Cards.Templates_RAT PACK - FRONT.png"
       },
       "duotone": {
@@ -210,11 +210,11 @@
       "card": "Torque Of The Town",
       "folder": "torque_of_the_town",
       "back": {
-        "file": "torque_of_the_town/back.png",
+        "file": "torque_of_the_town_back.png",
         "source": "PNG/Torque Of The Town/Showdown.Cards.Templates_TORQUE OF THE TOWN - BACK.png"
       },
       "front": {
-        "file": "torque_of_the_town/front.png",
+        "file": "torque_of_the_town_front.png",
         "source": "PNG/Torque Of The Town/Showdown.Cards.Templates_TORQUE OF THE TOWN - FRONT.png"
       },
       "duotone": {
@@ -227,11 +227,11 @@
       "card": "Winner",
       "folder": "winner",
       "back": {
-        "file": "winner/back.png",
+        "file": "winner_back.png",
         "source": "PNG/Winner/Showdown.Cards.Templates_WINNER - BACK.png"
       },
       "front": {
-        "file": "winner/front.png",
+        "file": "winner_front.png",
         "source": "PNG/Winner/Showdown.Cards.Templates_WINNER - FRONT.png"
       },
       "duotone": {

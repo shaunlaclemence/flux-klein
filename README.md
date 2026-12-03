@@ -26,7 +26,7 @@ The 15 source PNGs are in `references/cabinet_photos/`, split by whether a playe
 From `Persona Card Templates_2026-11-24.zip` (Swingers Persona Card Templates):
 
 - `references/poses/`: the two reference poses for the final test, the `Illustrations/Green.png` (`pose_1.png`, finger to lips) and `Green 2.png` (`pose_2.png`, one-handed dunk) illustrations converted to greyscale. The transparent background is kept.
-- `references/persona_cards/<card>/front.png` and `back.png`: the 14 card designs from `PNG/`, at full size.
+- `references/persona_cards/<game>_front.png` and `<game>_back.png`: the 14 card designs from `PNG/`, at full size and byte-identical to the zip. `<game>` is the card's name in lower case with underscores, such as `torque_of_the_town`.
 - `references/persona_cards/duotones.json`: each card's duotone pair, the `top` and `bottom` colours of the gradient behind the art. They're measured on the front, where the stat boxes don't hide the gradient; front and back use the same pair. The values are sampled from the PNGs, so they're approximate, not the design file's swatches.
 
 ## Synthetic people roster
