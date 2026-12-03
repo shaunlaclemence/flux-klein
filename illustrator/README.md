@@ -70,3 +70,25 @@ Outputs go to `illustrator/out/`, which is git-ignored:
 - `_crop.json`: the crop box and kind, the seed and the timings
 
 On a 6 GB RTX 3060 Laptop GPU a card takes about 22–26 s warm and 33–38 s for the first.
+
+## Native Windows GPU
+
+`native_windows.py` runs the PersonaCard service on the NVIDIA GPU through Windows PyTorch. Choose a dedicated runtime directory on a drive with space for the weights, temporary downloads and Python environment. The install command needs Git, uv, internet access and an NVIDIA driver compatible with CUDA 13.0. It downloads the three PersonaCard checkpoints, its headroom models and its ComfyUI nodes from the published image. It verifies the pinned manifest and compressed layer checksums. It checks out ComfyUI at `4ef23c3` and applies the image's BF16 text-encoder patch.
+
+From the repository root in PowerShell, run the install once, then start the service:
+
+```powershell
+$runtime = '..\work\illustrator-setup'
+uv run --python 3.12.16 --with requests python illustrator/native_windows.py install $runtime
+python illustrator/native_windows.py serve $runtime
+```
+
+The service listens on `127.0.0.1:8010`. Press Ctrl+C in its terminal to stop it. Use `serve $runtime --port 8011` to select another port and pass the matching `--url` to the simulator.
+
+In another terminal, send a frame and a different warm input through the same running process:
+
+```powershell
+uv run --python 3.12.16 --with mediapipe==0.10.21 --with pillow --with requests python illustrator/simulate.py first-frame.jpg second-frame.jpg
+```
+
+The native path uses the image's Qwen-Image-2.1-Turbo INT8 diffusion model, Qwen3-VL 8B INT8 encoder, BF16 VAE and three-step Euler schedule. The first request loads the models. Use distinct inputs to measure warm performance because the executor caches repeated inputs. The installer provisions the single-photo PersonaCard workflow.
