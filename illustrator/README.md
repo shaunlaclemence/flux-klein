@@ -105,3 +105,22 @@ uv run --with pillow --with numpy --with scipy python compose_card.py illustrato
 ```
 
 `--card all` makes all 14 fronts; `--scale` and `--shift X Y` nudge the person; `--debug` also writes the cut-out.
+
+## One command: photo in, persona card out
+
+`persona_card.py` (repo root) does the whole thing in one run: removes the photo's background (rembg u2net),
+has FLUX.2 [klein] 4B redraw it in one pass as the card avatar (halftone engraving in the chosen card's duotone
+ink and cream, from the saved prompt in `plan.json` `duotone`, no style image), then assembles the card front
+(card background, avatar, card foreground).
+
+```powershell
+uv run persona_card.py photo.png --card golf
+```
+
+```powershell
+uv run persona_card.py photo.png --card "hoops there it is" winner --model klein-base-4b
+```
+
+`--card` takes a card's name, its title or a unique start (`hoops`), `random` or `all`. `--model` is `klein-4b`
+(distilled, default, ~40 s a card on a 6 GB laptop GPU) or `klein-base-4b` (undistilled, ~25x slower). Output:
+`<image>_<card>.png` and `<image>_<card>_avatar.png`, next to the image or in `--out`.
