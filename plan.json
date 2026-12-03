@@ -147,5 +147,20 @@
       0.06
     ],
     "face_mask_headgear_note": "For headgear images, the face pass blends its redraw only in an oval this wide (half-width), this far above and this far below the face centre, with an edge this soft, all in face sizes: the eyes, brows, nose and mouth, so the cap, beanie, hijab, turban or headphones from the swap stay untouched. The redraw doesn't keep the headwear where the swap put it: the default oval (0.62, 0.85, 0.75, soft 0.12) ghosted a second cap brim on P0002, showed grey hair under P0019's hijab and a second headphone band on P0039."
+  },
+  "duotone": {
+    "goal": "Each roster still turned into a persona card avatar by Klein alone: the photo, background removed, redrawn in the cards' halftone engraving style as a two-colour print in a random ink from the template's duotones.",
+    "prompt": "Redraw this photo as an illustration, like applying a filter: the same person with the same face, expression, head angle, pose, hair, clothes and anything they wear, at the same size and position in the frame. Draw only what is in the photo, adding nothing to the face. Style: a vintage engraving-style ink illustration, like a retro trading card print, with a bold outer contour, fine engraved line work and crosshatching, and halftone dot shading in the shadows and mid-tones. Two colours only: {ink} for every line, dot and shadow, and pale cream for the highlights. Every part of the picture, skin, hair and every garment, is drawn in only these two colours: no black, no grey and no other colours. Plain white background. A flat printed ink illustration, not a photo.",
+    "inks": {
+      "Blue": "faded mid-blue ink",
+      "Navy": "dark navy blue ink",
+      "Pink": "soft pink ink",
+      "Red": "bright red ink",
+      "Dark red": "dark red-brown ink",
+      "Green": "emerald green ink",
+      "Dark green": "dark forest green ink",
+      "Teal": "deep teal green ink"
+    },
+    "note": "No style reference image: Klein gets only the photo (background removed with rembg u2net) and this prompt. The inks are the template's duotones (the Illustrations/ PNGs in the template zip, copied to references/duotones), described in words; near duplicates (Blue 2, Pink 2, Red 2) are merged. The pick is random per still (seeded, so reruns keep it) and is saved in runs/<round>/duotones.json. The prompt never names glasses: the distilled model ignores negations, and any mention (even 'no glasses') made it draw them."
   }
 }

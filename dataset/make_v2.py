@@ -7,6 +7,9 @@ Headgear, Expression 1, Expression 2) with three pictures side by side:
   - Portrait: the variant's roster still, the newest runs/*/named/<pid>_PF1_<code>_SYN_T01.png
   - Klein 4B BF16: the latest TKM composite with the face pass
   - EME persona card: the illustrator's card made from that composite
+  - Duotone avatar: the still, background removed, redrawn by Klein 4B as a card avatar (halftone engraving, two
+    colours: a random template duotone ink and cream), iterate.py duotone, the newest runs/*/named/<file>_DUOTONE.png;
+    the ink's name goes in Details
 
 The composites and cards are taken from the pictures embedded in the main workbook's Composites sheet
 (columns "Klein 4B BF16 with face pass" and "EME persona card"): most of them were generated on another machine
@@ -16,6 +19,7 @@ and that workbook is the only copy in this repo. A composite that is on disk is 
 """
 import argparse
 import io
+import json
 import posixpath
 import re
 import zipfile
@@ -86,6 +90,14 @@ def newest(pattern):
     return found[-1] if found else None
 
 
+def duotone_picks():
+    """{still file name: duotone name} from every runs/*/duotones.json, newer rounds winning."""
+    picks = {}
+    for f in sorted(ROOT.glob("runs/*/duotones.json"), key=lambda f: f.stat().st_mtime):
+        picks.update(json.loads(f.read_text(encoding="utf-8")))
+    return picks
+
+
 def thumb(src):
     """A JPEG thumbnail THUMB_H tall (src: path or bytes) -> (BytesIO, width, height at sheet size)."""
     with Image.open(src if isinstance(src, Path) else io.BytesIO(src)) as im:
@@ -139,7 +151,7 @@ def main():
     file_col = comp_head.get("Image file")
 
     ctx = dict(roster=roster, col=col, results=results, comp_rows=comp_rows, comp_head=comp_head, pics=pics,
-               klein_col=klein_col, card_col=card_col, file_col=file_col)
+               klein_col=klein_col, card_col=card_col, file_col=file_col, duotones=duotone_picks())
     dev = [pid for pid, r in roster.items() if r[col["Pool"]] == "Dev"]
     golden = [pid for pid, r in roster.items() if r[col["Pool"]] == "Golden"]
     wb = Workbook()
@@ -179,20 +191,22 @@ def build_sheet(ws, name, pids, prefix, ctx):
                 "1 / 2 buttons at the top left, or the + / - beside each group, to collapse and expand. People are "
                 "numbered in roster order (dev P0001 on, golden G0001 on); the blue row gives the roster ID that "
                 "the file names use. Portrait = the roster still; Klein 4B BF16 = the latest TKM camera composite with "
-                "the face pass; EME persona card = the illustrator's card from that composite. Yellow column: your notes.")
+                "the face pass; EME persona card = the illustrator's card from that composite; Duotone avatar = the "
+                "still redrawn by Klein 4B as a halftone card avatar in a random duotone ink (named in Details). "
+                "Yellow column: your notes.")
     ws["A2"].font = body
     ws["A2"].alignment = Alignment(wrap_text=True, vertical="top")
-    ws.merge_cells("A2:G2")
+    ws.merge_cells("A2:H2")
     ws.row_dimensions[2].height = 54
 
     headers = ["Person / variant", "Details", "Source file", "Portrait", "Klein 4B BF16 (latest)", "EME persona card",
-               "Notes"]
+               "Duotone avatar (Klein 4B)", "Notes"]
     for c, h in enumerate(headers, 1):
         cell = ws.cell(row=4, column=c, value=h)
         cell.font, cell.fill, cell.border = hfont, hfill, box
         cell.alignment = Alignment(vertical="center", wrap_text=True)
     ws.freeze_panes = "A5"
-    widths = {"A": 16, "B": 30, "C": 34, "D": 56, "E": 34, "F": 26, "G": 36}
+    widths = {"A": 16, "B": 30, "C": 34, "D": 56, "E": 34, "F": 26, "G": 56, "H": 36}
     for k, v in widths.items():
         ws.column_dimensions[k].width = v
 
@@ -203,10 +217,10 @@ def build_sheet(ws, name, pids, prefix, ctx):
         ws.cell(row=row, column=1, value=f"{prefix}{n:04d}")
         ws.cell(row=row, column=2, value=f"{get('Gender')}, {get('Age band')}, {get('Heritage (prompt)')}, Monk {get('Monk band')}")
         ws.cell(row=row, column=3, value=f"Roster ID {pid}. Hair: {get('Hair')}. Top: {get('Top')}.")
-        for c in range(1, 8):
+        for c in range(1, 9):
             cell = ws.cell(row=row, column=c)
             cell.font, cell.fill, cell.border, cell.alignment = (pfont if c == 1 else body), pfill, box, wrap
-        ws.merge_cells(start_row=row, start_column=3, end_row=row, end_column=7)
+        ws.merge_cells(start_row=row, start_column=3, end_row=row, end_column=8)
         ws.row_dimensions[row].height = 30
         row += 1
         for v in VARIANTS:
@@ -218,12 +232,16 @@ def build_sheet(ws, name, pids, prefix, ctx):
             detail = code.partition("-")[2].replace("-", " ").capitalize() if "-" in code else ""
             if cr and v == "Headgear" and "Headgear" in comp_head and cr[1][comp_head["Headgear"] - 1]:
                 detail = cr[1][comp_head["Headgear"] - 1]
+            duo_name = ctx["duotones"].get(fname) if fname else None
+            duo = newest(f"runs/*/named/{fname}_DUOTONE.png") if fname else None
+            if duo and duo_name:
+                detail = f"{detail}\nDuotone: {duo_name}" if detail else f"Duotone: {duo_name}"
             ws.cell(row=row, column=2, value=detail or None)
             ws.cell(row=row, column=3, value=fname)
-            for c in range(1, 8):
+            for c in range(1, 9):
                 cell = ws.cell(row=row, column=c)
                 cell.font, cell.border, cell.alignment = body, box, wrap
-            ws.cell(row=row, column=7).fill = note_fill
+            ws.cell(row=row, column=8).fill = note_fill
             # portrait: the newest roster still
             still = newest(f"runs/*/named/{fname}.png") if fname else None
             if still:
@@ -239,7 +257,7 @@ def build_sheet(ws, name, pids, prefix, ctx):
                 card = pics.get((crow, ctx["card_col"]))
             else:
                 klein = card = None
-            for src_img, c, label in [(klein, 5, "Klein composite"), (card, 6, "persona card")]:
+            for src_img, c, label in [(klein, 5, "Klein composite"), (card, 6, "persona card"), (duo, 7, "duotone avatar")]:
                 if src_img is not None:
                     place(ws, src_img, row, c)
                 else:

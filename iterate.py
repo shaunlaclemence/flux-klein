@@ -9,6 +9,8 @@
 #   "pillow",
 #   "opencv-python-headless<5",
 #   "openpyxl",
+#   "rembg",
+#   "onnxruntime",
 # ]
 #
 # [tool.uv.sources]
@@ -22,7 +24,8 @@
 """Prompt iteration pipeline for the Persona Card likeness test set.
 
 Generates the roster people (`roster`), their real TKM cabinet camera views (`tkmview`, `composite`), the pose
-illustrations (`illustrate`) and the portrait shot (`run`, `pick`, `batch`). Prompts live in plan.json.
+illustrations (`illustrate`), the persona card avatars (`duotone`) and the portrait shot (`run`, `pick`, `batch`).
+Prompts live in plan.json.
 The older work on the 4 cabinet photo angles (swaps, gameplay shots, `edit`) is in legacy/.
 
     uv run iterate.py roster --round p3 --person P0001 --images baseline headgear
@@ -1029,6 +1032,70 @@ def cmd_illustrate(args):
     print(f"Contact sheet: {build_sheet(args.round)}")
 
 
+def remove_background(source, out_path):
+    """The photo with its background replaced by plain white (rembg, u2net)."""
+    from PIL import Image
+    from rembg import new_session, remove
+
+    # u2net by name: rembg's default model is now BRIA RMBG 2.0, whose licence is non-commercial
+    with Image.open(source) as im:
+        cut = remove(im.convert("RGB"), session=new_session("u2net"))
+    flat = Image.new("RGB", cut.size, "white")
+    flat.paste(cut, mask=cut.getchannel("A"))
+    flat.save(out_path)
+
+
+def cmd_duotone(args):
+    """Roster stills, background removed, redrawn by Klein in the card avatar style (described in the prompt, no
+    style image) as a two-colour print in a random template duotone ink."""
+    import random
+    from PIL import Image
+
+    plan = read_json(PLAN_PATH, None)
+    cfg = plan.get("duotone") or sys.exit("plan.json has no duotone section.")
+    d = plan["defaults"]
+    people = read_roster(HERE / args.roster)
+    chosen = args.person or [pid for pid, p in people.items() if p["pool"] == "development"]
+    images = [i for i in ROSTER_IMAGES if i.lower() in args.images or i.lower().split()[0] in args.images]
+    refs_dir = RUNS / args.round / "_refs"
+    refs_dir.mkdir(parents=True, exist_ok=True)
+    gen = Generator(args.offload)
+    named = RUNS / args.round / "named"
+    picks_path = RUNS / args.round / "duotones.json"
+    picks = read_json(picks_path, {})
+    for pid in chosen:
+        p = people.get(pid) or sys.exit(f"Not in the roster: {pid}")
+        if p["pool"] == "golden" and not args.allow_golden:
+            sys.exit(f"{pid} is in the golden pool and must stay out of tuning.")
+        seed = args.seed if args.seed is not None else int(p["seed"] or 1)
+        player = {"id": pid, "pool": p["pool"], "person": "", "monk_tone_target": p["monk_tone_target"],
+                  "intended_identity": f"{p['years'] or p['age']} {p['heritage']} {p['gender'].lower()}, "
+                                       f"Monk {p['monk_tone_target']}"}
+        for i in images:
+            file = (p["images"].get(i) or {}).get("file")
+            stills = sorted(RUNS.glob(f"*/named/{file}.png"), key=lambda f: f.stat().st_mtime) if file else []
+            if not stills:
+                print(f"  {pid} {i}: no still in runs/*/named, skipped")
+                continue
+            photo = refs_dir / f"{file}_white.png"
+            if not photo.exists():
+                remove_background(stills[-1], photo)
+            # the ink is picked once per still and kept, so a rerun uses the same one
+            ink = picks.get(file) or random.Random(f"{file}|{args.pick_seed}").choice(sorted(cfg["inks"]))
+            picks[file] = ink
+            write_json(picks_path, picks)
+            with Image.open(photo) as im:                 # same size as the photo, multiples of 16
+                scale = min(args.size / max(im.size), 1)
+                w, h = (max(16, round(v * scale / 16) * 16) for v in im.size)
+            out = make_image(gen, plan, args.round, player, f"duotone_{i.lower().replace(' ', '')}", "0",
+                             cfg["prompt"].replace("{ink}", cfg["inks"][ink]), seed, [photo], w, h,
+                             d["steps"], d["guidance"])
+            named.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(out, named / f"{file}_DUOTONE.png")
+            print(f"    {rel(named / f'{file}_DUOTONE.png')}: {ink}", flush=True)
+    print(f"Contact sheet: {build_sheet(args.round)}")
+
+
 # ---------- synthetic people from the roster workbook ----------
 
 ROSTER_PATH = HERE / "dataset" / "EME Persons Dataset.xlsx"
@@ -1333,6 +1400,20 @@ def main():
     il.add_argument("--offload", choices=["auto", "sequential", "model", "none"], default="auto")
     il.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
     il.set_defaults(func=cmd_illustrate)
+
+    du = sub.add_parser("duotone", help="roster stills, background removed, redrawn as card avatars in a random duotone ink")
+    du.add_argument("--round", required=True)
+    du.add_argument("--person", action="append", help="person IDs (default: the whole dev pool)")
+    du.add_argument("--images", nargs="+", default=["baseline", "accessory", "headgear", "expression 1", "expression 2"],
+                    choices=["baseline", "accessory", "headgear", "expression", "expression 1", "expression 2"],
+                    help="which of each person's stills (default: all five)")
+    du.add_argument("--seed", type=int, help="default: each person's Image seed from the roster")
+    du.add_argument("--pick-seed", default="1", help="seed for the random duotone picks (default 1)")
+    du.add_argument("--size", type=int, default=1024, help="long edge; the still's own aspect (default 1024)")
+    du.add_argument("--roster", default="dataset/EME Persons Dataset.xlsx")
+    du.add_argument("--offload", choices=["auto", "sequential", "model", "none"], default="auto")
+    du.add_argument("--allow-golden", action="store_true", help=argparse.SUPPRESS)
+    du.set_defaults(func=cmd_duotone)
 
     ro = sub.add_parser("roster", help="generate synthetic people from the roster, dataset/EME Persons Dataset.xlsx")
     ro.add_argument("--round", required=True)
