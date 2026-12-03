@@ -10,8 +10,9 @@
         "source": "PNG/Class Dismissed/Showdown.Cards.Templates_CLASS DISMISSED - BACK.png"
       },
       "front": {
-        "file": "class_dismissed_front.png",
-        "source": "PNG/Class Dismissed/Showdown.Cards.Templates_CLASS DISMISSED - FRONT.png"
+        "background": "class_dismissed_front_bg.png",
+        "foreground": "class_dismissed_front_fg.png",
+        "source": "Template File/NYC.Showdown.ArchetypeCards.2026.Templates.ai, page 17"
       },
       "duotone": {
         "top": "#d6313b",
@@ -27,8 +28,9 @@
         "source": "PNG/Golf/Showdown.Cards.Templates_GOLF - BACK.png"
       },
       "front": {
-        "file": "golf_front.png",
-        "source": "PNG/Golf/Showdown.Cards.Templates_GOLF - FRONT.png"
+        "background": "golf_front_bg.png",
+        "foreground": "golf_front_fg.png",
+        "source": "Template File/NYC.Showdown.ArchetypeCards.2026.Templates.ai, page 25"
       },
       "duotone": {
         "top": "#0e4e36",
@@ -44,8 +46,9 @@
         "source": "PNG/Grab n Go/Showdown.Cards.Templates_GRAB N GO - BACK.png"
       },
       "front": {
-        "file": "grab_n_go_front.png",
-        "source": "PNG/Grab n Go/Showdown.Cards.Templates_GRAB N GO - FRONT.png"
+        "background": "grab_n_go_front_bg.png",
+        "foreground": "grab_n_go_front_fg.png",
+        "source": "Template File/NYC.Showdown.ArchetypeCards.2026.Templates.ai, page 5"
       },
       "duotone": {
         "top": "#00ad6c",
@@ -61,8 +64,9 @@
         "source": "PNG/Hoops there it is/Showdown.Cards.Templates_HOOPS THERE IT IS - BACK.png"
       },
       "front": {
-        "file": "hoops_there_it_is_front.png",
-        "source": "PNG/Hoops there it is/Showdown.Cards.Templates_HOOPS THERE IT IS - FRONT.png"
+        "background": "hoops_there_it_is_front_bg.png",
+        "foreground": "hoops_there_it_is_front_fg.png",
+        "source": "Template File/NYC.Showdown.ArchetypeCards.2026.Templates.ai, page 2"
       },
       "duotone": {
         "top": "#ca70ab",
@@ -78,8 +82,9 @@
         "source": "PNG/Kids/Showdown.Cards.Templates_KIDS - BACK.png"
       },
       "front": {
-        "file": "kids_front.png",
-        "source": "PNG/Kids/Showdown.Cards.Templates_KIDS - FRONT.png"
+        "background": "kids_front_bg.png",
+        "foreground": "kids_front_fg.png",
+        "source": "Template File/NYC.Showdown.ArchetypeCards.2026.Templates.ai, page 28"
       },
       "duotone": {
         "top": "#d3db2c",
@@ -95,8 +100,9 @@
         "source": "PNG/Loser/Showdown.Cards.Templates_LOSER - BACK.png"
       },
       "front": {
-        "file": "loser_front.png",
-        "source": "PNG/Loser/Showdown.Cards.Templates_LOSER - FRONT.png"
+        "background": "loser_front_bg.png",
+        "foreground": "loser_front_fg.png",
+        "source": "Template File/NYC.Showdown.ArchetypeCards.2026.Templates.ai, page 23"
       },
       "duotone": {
         "top": "#19242d",
@@ -112,8 +118,9 @@
         "source": "PNG/Mid Range/Showdown.Cards.Templates_MID RANGE - BACK.png"
       },
       "front": {
-        "file": "mid_range_front.png",
-        "source": "PNG/Mid Range/Showdown.Cards.Templates_MID RANGE - FRONT.png"
+        "background": "mid_range_front_bg.png",
+        "foreground": "mid_range_front_fg.png",
+        "source": "Template File/NYC.Showdown.ArchetypeCards.2026.Templates.ai, page 22"
       },
       "duotone": {
         "top": "#cb6aa1",
@@ -129,8 +136,9 @@
         "source": "PNG/Pop Fiction/Showdown.Cards.Templates_POP FICTION - Back.png"
       },
       "front": {
-        "file": "pop_fiction_front.png",
-        "source": "PNG/Pop Fiction/Showdown.Cards.Templates_POP FICTION - FRONT.png"
+        "background": "pop_fiction_front_bg.png",
+        "foreground": "pop_fiction_front_fg.png",
+        "source": "Template File/NYC.Showdown.ArchetypeCards.2026.Templates.ai, page 9"
       },
       "duotone": {
         "top": "#ea2e3b",
@@ -146,8 +154,9 @@
         "source": "PNG/Pour Decisions/Showdown.Cards.Templates_POUR DECISIONS - BACK.png"
       },
       "front": {
-        "file": "pour_decisions_front.png",
-        "source": "PNG/Pour Decisions/Showdown.Cards.Templates_POUR DECISIONS - FRONT.png"
+        "background": "pour_decisions_front_bg.png",
+        "foreground": "pour_decisions_front_fg.png",
+        "source": "Template File/NYC.Showdown.ArchetypeCards.2026.Templates.ai, page 13"
       },
       "duotone": {
         "top": "#283c85",
@@ -163,8 +172,9 @@
         "source": "PNG/Punchline/Showdown.Cards.Templates_PUNCHLINE - BACK.png"
       },
       "front": {
-        "file": "punchline_front.png",
-        "source": "PNG/Punchline/Showdown.Cards.Templates_PUNCHLINE - FRONT.png"
+        "background": "punchline_front_bg.png",
+        "foreground": "punchline_front_fg.png",
+        "source": "Template File/NYC.Showdown.ArchetypeCards.2026.Templates.ai, page 11"
       },
       "duotone": {
         "top": "#d93244",
@@ -180,8 +190,9 @@
         "source": "PNG/Putt Your Luck/Showdown.Cards.Templates_PUTT YOUR LUCK - BACK.png"
       },
       "front": {
-        "file": "putt_your_luck_front.png",
-        "source": "PNG/Putt Your Luck/Showdown.Cards.Templates_PUTT YOUR LUCK - FRONT.png"
+        "background": "putt_your_luck_front_bg.png",
+        "foreground": "putt_your_luck_front_fg.png",
+        "source": "Template File/NYC.Showdown.ArchetypeCards.2026.Templates.ai, page 8"
       },
       "duotone": {
         "top": "#d672a9",
@@ -197,8 +208,9 @@
         "source": "PNG/Rat Pack/Showdown.Cards.Templates_RAT PACK - BACK.png"
       },
       "front": {
-        "file": "rat_pack_front.png",
-        "source": "PNG/Rat Pack/Showdown.Cards.Templates_RAT PACK - FRONT.png"
+        "background": "rat_pack_front_bg.png",
+        "foreground": "rat_pack_front_fg.png",
+        "source": "Template File/NYC.Showdown.ArchetypeCards.2026.Templates.ai, page 16"
       },
       "duotone": {
         "top": "#a4b02b",
@@ -214,8 +226,9 @@
         "source": "PNG/Torque Of The Town/Showdown.Cards.Templates_TORQUE OF THE TOWN - BACK.png"
       },
       "front": {
-        "file": "torque_of_the_town_front.png",
-        "source": "PNG/Torque Of The Town/Showdown.Cards.Templates_TORQUE OF THE TOWN - FRONT.png"
+        "background": "torque_of_the_town_front_bg.png",
+        "foreground": "torque_of_the_town_front_fg.png",
+        "source": "Template File/NYC.Showdown.ArchetypeCards.2026.Templates.ai, page 3"
       },
       "duotone": {
         "top": "#314396",
@@ -231,8 +244,9 @@
         "source": "PNG/Winner/Showdown.Cards.Templates_WINNER - BACK.png"
       },
       "front": {
-        "file": "winner_front.png",
-        "source": "PNG/Winner/Showdown.Cards.Templates_WINNER - FRONT.png"
+        "background": "winner_front_bg.png",
+        "foreground": "winner_front_fg.png",
+        "source": "Template File/NYC.Showdown.ArchetypeCards.2026.Templates.ai, page 20"
       },
       "duotone": {
         "top": "#14313a",
@@ -240,5 +254,6 @@
       },
       "back_top_check": "#142c37"
     }
-  ]
+  ],
+  "front_split": "Each front is two PNGs, made by split_fronts.py from the Illustrator template: background (frame, gradient, sunburst) and foreground (window border, logo, stars, name plate, name tab, icon). The person illustration goes between them."
 }

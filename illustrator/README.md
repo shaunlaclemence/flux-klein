@@ -92,3 +92,16 @@ uv run --python 3.12.16 --with mediapipe==0.10.21 --with pillow --with requests 
 ```
 
 The native path uses the image's Qwen-Image-2.1-Turbo INT8 diffusion model, Qwen3-VL 8B INT8 encoder, BF16 VAE and three-step Euler schedule. The first request loads the models. Use distinct inputs to measure warm performance because the executor caches repeated inputs. The installer provisions the single-photo PersonaCard workflow.
+
+## Put the output on a persona card
+
+`compose_card.py` (repo root) takes an illustrator output (person on white), removes the white, fits the person to
+the card's art window and layers it between the card front's background and foreground
+(`references/persona_cards/<game>_front_bg.png` / `_front_fg.png`, split from the Illustrator template by
+`split_fronts.py`).
+
+```powershell
+uv run --with pillow --with numpy --with scipy python compose_card.py illustrator/out/P0001_PF1-TKM_BASE_SYN_T01_card.png --card golf
+```
+
+`--card all` makes all 14 fronts; `--scale` and `--shift X Y` nudge the person; `--debug` also writes the cut-out.
