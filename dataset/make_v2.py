@@ -1,6 +1,7 @@
-"""Build dataset/EME Persons Dataset V2.xlsx: the dev pool, one collapsible group of rows per person.
+"""Build dataset/EME Persons Dataset V2.xlsx: the dev and golden pools, one collapsible group of rows per person.
 
-Each person has a summary row (who they are) and, grouped under it, one row per variant (Baseline, Accessory,
+One sheet per pool. People are renumbered in roster order: dev P0001 on, golden G0001 on (the blue person
+row keeps the roster ID, which the file names use). Each person has a summary row (who they are) and, grouped under it, one row per variant (Baseline, Accessory,
 Headgear, Expression 1, Expression 2) with three pictures side by side:
 
   - Portrait: the variant's roster still, the newest runs/*/named/<pid>_PF1_<code>_SYN_T01.png
@@ -137,10 +138,26 @@ def main():
     klein_col, card_col = comp_head["Klein 4B BF16 with face pass"], comp_head["EME persona card"]
     file_col = comp_head.get("Image file")
 
+    ctx = dict(roster=roster, col=col, results=results, comp_rows=comp_rows, comp_head=comp_head, pics=pics,
+               klein_col=klein_col, card_col=card_col, file_col=file_col)
     dev = [pid for pid, r in roster.items() if r[col["Pool"]] == "Dev"]
+    golden = [pid for pid, r in roster.items() if r[col["Pool"]] == "Golden"]
     wb = Workbook()
-    ws = wb.active
-    ws.title = "Dev pool"
+    missing = build_sheet(wb.active, "Dev pool", dev, "P", ctx)
+    # Golden people are numbered on their own, G0001 on. Their TKM composites and persona cards aren't made yet
+    # (the golden pool stays out of tuning).
+    missing += build_sheet(wb.create_sheet(), "Golden pool", golden, "G", ctx)
+    wb.save(a.out)
+    print(f"{a.out}: dev {len(dev)} people (P0001-P{len(dev):04d}), golden {len(golden)} people "
+          f"(G0001-G{len(golden):04d}), {(len(dev) + len(golden)) * len(VARIANTS)} variant rows")
+    print("missing:", ", ".join(missing) if missing else "none")
+
+
+def build_sheet(ws, name, pids, prefix, ctx):
+    """One pool's sheet: a collapsible group per person, numbered <prefix>0001 on. -> what had no picture."""
+    roster, col, results, comp_rows, comp_head, pics = (ctx[k] for k in
+                                                        ("roster", "col", "results", "comp_rows", "comp_head", "pics"))
+    ws.title = name
     ws.sheet_properties.outlinePr.summaryBelow = False     # the person's row sits above its variants
     ws.sheet_view.showGridLines = False
 
@@ -150,23 +167,26 @@ def main():
     pfont = Font(name=FONT, size=11, bold=True)
     pfill = PatternFill("solid", fgColor="D9E1F2")
     body = Font(name=FONT, size=10)
+    grey = Font(name=FONT, size=10, italic=True, color="808080")
     note_fill = PatternFill("solid", fgColor="FFF2CC")
     thin = Side(style="thin", color="BFBFBF")
     box = Border(top=thin, bottom=thin, left=thin, right=thin)
     wrap = Alignment(vertical="top", wrap_text=True)
 
-    ws["A1"] = "EME Persons Dataset V2: dev pool"
+    ws["A1"] = f"EME Persons Dataset V2: {name.lower()}"
     ws["A1"].font = title
     ws["A2"] = ("One group per person: the blue row says who they are, the rows under it are their variants. Use the "
-                "1 / 2 buttons at the top left, or the + / - beside each group, to collapse and expand. Portrait = the "
-                "roster still; Klein 4B BF16 = the latest TKM camera composite with the face pass; EME persona card = "
-                "the illustrator's card from that composite. Yellow column: your notes.")
+                "1 / 2 buttons at the top left, or the + / - beside each group, to collapse and expand. People are "
+                "numbered in roster order (dev P0001 on, golden G0001 on); the blue row gives the roster ID that "
+                "the file names use. Portrait = the roster still; Klein 4B BF16 = the latest TKM camera composite with "
+                "the face pass; EME persona card = the illustrator's card from that composite. Yellow column: your notes.")
     ws["A2"].font = body
     ws["A2"].alignment = Alignment(wrap_text=True, vertical="top")
     ws.merge_cells("A2:G2")
-    ws.row_dimensions[2].height = 42
+    ws.row_dimensions[2].height = 54
 
-    headers = ["Person / variant", "Details", "File name", "Portrait", "Klein 4B BF16 (latest)", "EME persona card", "Notes"]
+    headers = ["Person / variant", "Details", "Source file", "Portrait", "Klein 4B BF16 (latest)", "EME persona card",
+               "Notes"]
     for c, h in enumerate(headers, 1):
         cell = ws.cell(row=4, column=c, value=h)
         cell.font, cell.fill, cell.border = hfont, hfill, box
@@ -177,12 +197,12 @@ def main():
         ws.column_dimensions[k].width = v
 
     row, missing = 5, []
-    for pid in dev:
+    for n, pid in enumerate(pids, 1):
         r = roster[pid]
         get = lambda h: r[col[h]] if h in col and r[col[h]] is not None else ""
-        ws.cell(row=row, column=1, value=pid)
+        ws.cell(row=row, column=1, value=f"{prefix}{n:04d}")
         ws.cell(row=row, column=2, value=f"{get('Gender')}, {get('Age band')}, {get('Heritage (prompt)')}, Monk {get('Monk band')}")
-        ws.cell(row=row, column=3, value=f"Hair: {get('Hair')}. Top: {get('Top')}.")
+        ws.cell(row=row, column=3, value=f"Roster ID {pid}. Hair: {get('Hair')}. Top: {get('Top')}.")
         for c in range(1, 8):
             cell = ws.cell(row=row, column=c)
             cell.font, cell.fill, cell.border, cell.alignment = (pfont if c == 1 else body), pfill, box, wrap
@@ -190,22 +210,22 @@ def main():
         ws.row_dimensions[row].height = 30
         row += 1
         for v in VARIANTS:
-            name = results.get((pid, v))
+            fname = results.get((pid, v))
             ws.cell(row=row, column=1, value=v)
             cr = comp_rows.get((pid, v))
             # what the variant is: the headgear wording from the Composites sheet, else the file name's code
-            code = name.split("_")[2] if name and name.count("_") >= 3 else ""
+            code = fname.split("_")[2] if fname and fname.count("_") >= 3 else ""
             detail = code.partition("-")[2].replace("-", " ").capitalize() if "-" in code else ""
             if cr and v == "Headgear" and "Headgear" in comp_head and cr[1][comp_head["Headgear"] - 1]:
                 detail = cr[1][comp_head["Headgear"] - 1]
             ws.cell(row=row, column=2, value=detail or None)
-            ws.cell(row=row, column=3, value=name)
+            ws.cell(row=row, column=3, value=fname)
             for c in range(1, 8):
                 cell = ws.cell(row=row, column=c)
                 cell.font, cell.border, cell.alignment = body, box, wrap
             ws.cell(row=row, column=7).fill = note_fill
             # portrait: the newest roster still
-            still = newest(f"runs/*/named/{name}.png") if name else None
+            still = newest(f"runs/*/named/{fname}.png") if fname else None
             if still:
                 place(ws, still, row, 4)
             else:
@@ -213,24 +233,23 @@ def main():
             # Klein composite and persona card: embedded in the main workbook, or the composite from disk
             if cr:
                 crow, cvals = cr
-                on_disk = ROOT / cvals[file_col - 1] if file_col and cvals[file_col - 1] else None
-                klein = on_disk if on_disk and on_disk.is_file() else pics.get((crow, klein_col))
-                card = pics.get((crow, card_col))
+                fc = ctx["file_col"]
+                on_disk = ROOT / cvals[fc - 1] if fc and cvals[fc - 1] else None
+                klein = on_disk if on_disk and on_disk.is_file() else pics.get((crow, ctx["klein_col"]))
+                card = pics.get((crow, ctx["card_col"]))
             else:
                 klein = card = None
             for src_img, c, label in [(klein, 5, "Klein composite"), (card, 6, "persona card")]:
                 if src_img is not None:
                     place(ws, src_img, row, c)
                 else:
+                    ws.cell(row=row, column=c, value="Not generated yet").font = grey
                     missing.append(f"{pid} {v} {label}")
             ws.row_dimensions[row].height = ROW_H_PT
             ws.row_dimensions[row].outlineLevel = 1
             row += 1
-
     ws.sheet_format.outlineLevelRow = 1
-    wb.save(a.out)
-    print(f"{a.out}: {len(dev)} people, {len(dev) * len(VARIANTS)} variant rows")
-    print("missing:", ", ".join(missing) if missing else "none")
+    return missing
 
 
 if __name__ == "__main__":
