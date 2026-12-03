@@ -7,7 +7,7 @@ Headgear, Expression 1, Expression 2) with three pictures side by side:
   - Portrait: the variant's roster still, the newest runs/*/named/<pid>_PF1_<code>_SYN_T01.png
   - Klein 4B BF16: the latest TKM composite with the face pass
   - EME persona card: the illustrator's card made from that composite
-  - Duotone avatar: the still, background removed, redrawn by Klein 4B as a card avatar (halftone engraving, two
+  - Duotone avatar: the Klein 4B BF16 composite, background removed, redrawn by Klein 4B as a card avatar (halftone engraving, two
     colours: a random template duotone ink and cream), iterate.py duotone, the newest runs/*/named/<file>_DUOTONE.png;
     the ink's name goes in Details
 
@@ -192,7 +192,7 @@ def build_sheet(ws, name, pids, prefix, ctx):
                 "numbered in roster order (dev P0001 on, golden G0001 on); the blue row gives the roster ID that "
                 "the file names use. Portrait = the roster still; Klein 4B BF16 = the latest TKM camera composite with "
                 "the face pass; EME persona card = the illustrator's card from that composite; Duotone avatar = the "
-                "still redrawn by Klein 4B as a halftone card avatar in a random duotone ink (named in Details). "
+                "Klein 4B BF16 composite redrawn by Klein 4B as a halftone card avatar in a random duotone ink (named in Details). "
                 "Yellow column: your notes.")
     ws["A2"].font = body
     ws["A2"].alignment = Alignment(wrap_text=True, vertical="top")

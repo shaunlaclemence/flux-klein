@@ -1045,9 +1045,39 @@ def remove_background(source, out_path):
     flat.save(out_path)
 
 
+def klein_composites(roster_path):
+    """{(person ID, image): composite} for the Composites sheet's "Klein 4B BF16 with face pass" pictures: the file
+    on disk when its "Image file" exists, else the picture embedded in the workbook (bytes)."""
+    import importlib.util
+    from openpyxl import load_workbook
+
+    spec = importlib.util.spec_from_file_location("make_v2", HERE / "dataset" / "make_v2.py")
+    make_v2 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(make_v2)
+    wb = load_workbook(roster_path, read_only=True)
+    head, rows = None, {}
+    for i, r in enumerate(wb["Composites"].iter_rows(values_only=True), 1):
+        if r[0] == "File name":
+            head = {h: j for j, h in enumerate(r) if h}
+        elif head and r[0] and r[1]:
+            rows[(r[1], r[3])] = (i, r)
+    wb.close()
+    pics = make_v2.embedded_pictures(roster_path, "Composites")
+    out = {}
+    for key, (i, r) in rows.items():
+        file = r[head["Image file"]] if "Image file" in head else None
+        if file and (HERE / file).is_file():
+            out[key] = HERE / file
+        elif (i, head["Klein 4B BF16 with face pass"] + 1) in pics:
+            out[key] = pics[(i, head["Klein 4B BF16 with face pass"] + 1)]
+    return out
+
+
 def cmd_duotone(args):
-    """Roster stills, background removed, redrawn by Klein in the card avatar style (described in the prompt, no
-    style image) as a two-colour print in a random template duotone ink."""
+    """Roster images (the Klein 4B BF16 TKM composite, or the portrait still), background removed, redrawn by Klein
+    in the card avatar style (described in the prompt, no style image) as a two-colour print in a random template
+    duotone ink. Output is named after the variant's still, as V2 lists it."""
+    import io
     import random
     from PIL import Image
 
@@ -1059,6 +1089,7 @@ def cmd_duotone(args):
     images = [i for i in ROSTER_IMAGES if i.lower() in args.images or i.lower().split()[0] in args.images]
     refs_dir = RUNS / args.round / "_refs"
     refs_dir.mkdir(parents=True, exist_ok=True)
+    composites = klein_composites(HERE / args.roster) if args.source == "composite" else {}
     gen = Generator(args.offload)
     named = RUNS / args.round / "named"
     picks_path = RUNS / args.round / "duotones.json"
@@ -1073,13 +1104,20 @@ def cmd_duotone(args):
                                        f"Monk {p['monk_tone_target']}"}
         for i in images:
             file = (p["images"].get(i) or {}).get("file")
-            stills = sorted(RUNS.glob(f"*/named/{file}.png"), key=lambda f: f.stat().st_mtime) if file else []
-            if not stills:
-                print(f"  {pid} {i}: no still in runs/*/named, skipped")
+            if not file:
                 continue
-            photo = refs_dir / f"{file}_white.png"
+            if args.source == "composite":
+                source = composites.get((pid, i))
+                source = io.BytesIO(source) if isinstance(source, bytes) else source
+            else:
+                stills = sorted(RUNS.glob(f"*/named/{file}.png"), key=lambda f: f.stat().st_mtime)
+                source = stills[-1] if stills else None
+            if source is None:
+                print(f"  {pid} {i}: no {args.source} found, skipped")
+                continue
+            photo = refs_dir / f"{file}_{args.source}_white.png"
             if not photo.exists():
-                remove_background(stills[-1], photo)
+                remove_background(source, photo)
             # the ink is picked once per still and kept, so a rerun uses the same one
             ink = picks.get(file) or random.Random(f"{file}|{args.pick_seed}").choice(sorted(cfg["inks"]))
             picks[file] = ink
@@ -1087,7 +1125,7 @@ def cmd_duotone(args):
             with Image.open(photo) as im:                 # same size as the photo, multiples of 16
                 scale = min(args.size / max(im.size), 1)
                 w, h = (max(16, round(v * scale / 16) * 16) for v in im.size)
-            out = make_image(gen, plan, args.round, player, f"duotone_{i.lower().replace(' ', '')}", "0",
+            out = make_image(gen, plan, args.round, player, f"duotone_{args.source}_{i.lower().replace(' ', '')}", "0",
                              cfg["prompt"].replace("{ink}", cfg["inks"][ink]), seed, [photo], w, h,
                              d["steps"], d["guidance"])
             named.mkdir(parents=True, exist_ok=True)
@@ -1407,6 +1445,9 @@ def main():
     du.add_argument("--images", nargs="+", default=["baseline", "accessory", "headgear", "expression 1", "expression 2"],
                     choices=["baseline", "accessory", "headgear", "expression", "expression 1", "expression 2"],
                     help="which of each person's stills (default: all five)")
+    du.add_argument("--source", choices=["composite", "portrait"], default="composite",
+                    help="composite: the Klein 4B BF16 TKM composite from the roster's Composites sheet (default); "
+                         "portrait: the roster still")
     du.add_argument("--seed", type=int, help="default: each person's Image seed from the roster")
     du.add_argument("--pick-seed", default="1", help="seed for the random duotone picks (default 1)")
     du.add_argument("--size", type=int, default=1024, help="long edge; the still's own aspect (default 1024)")
