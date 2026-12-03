@@ -1,0 +1,237 @@
+"""Build dataset/EME Persons Dataset V2.xlsx: the dev pool, one collapsible group of rows per person.
+
+Each person has a summary row (who they are) and, grouped under it, one row per variant (Baseline, Accessory,
+Headgear, Expression 1, Expression 2) with three pictures side by side:
+
+  - Portrait: the variant's roster still, the newest runs/*/named/<pid>_PF1_<code>_SYN_T01.png
+  - Klein 4B BF16: the latest TKM composite with the face pass
+  - EME persona card: the illustrator's card made from that composite
+
+The composites and cards are taken from the pictures embedded in the main workbook's Composites sheet
+(columns "Klein 4B BF16 with face pass" and "EME persona card"): most of them were generated on another machine
+and that workbook is the only copy in this repo. A composite that is on disk is used from disk.
+
+    uv run --with openpyxl --with pillow python dataset/make_v2.py
+"""
+import argparse
+import io
+import posixpath
+import re
+import zipfile
+from pathlib import Path
+
+from openpyxl import Workbook, load_workbook
+from openpyxl.drawing.image import Image as XLImage
+from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
+from openpyxl.drawing.xdr import XDRPositiveSize2D
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils.units import pixels_to_EMU
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+VARIANTS = ["Baseline", "Accessory", "Headgear", "Expression 1", "Expression 2"]
+PIC_H = 220                      # picture height in the sheet, px
+THUMB_H = 2 * PIC_H              # stored at 2x so they stay sharp when zoomed
+ROW_H_PT = PIC_H * 0.75 + 12     # row height in points, with a little padding
+FONT = "Arial"
+
+
+def sheet_part(z, name):
+    """The zip path of the worksheet called name."""
+    wbx = z.read("xl/workbook.xml").decode("utf-8")
+    rid = re.search(rf'<sheet [^>]*name="{re.escape(name)}"[^>]*r:id="([^"]+)"', wbx).group(1)
+    rels = z.read("xl/_rels/workbook.xml.rels").decode("utf-8")
+    target = re.search(rf'<Relationship [^>]*Id="{rid}"[^>]*Target="([^"]+)"', rels) or \
+        re.search(rf'<Relationship [^>]*Target="([^"]+)"[^>]*Id="{rid}"', rels)
+    t = target.group(1)
+    return t.lstrip("/") if t.startswith("/") else posixpath.normpath(posixpath.join("xl", t))
+
+
+def rels_of(z, part):
+    """{rId: absolute zip path} for a part's relationships."""
+    d, f = posixpath.split(part)
+    try:
+        xml = z.read(f"{d}/_rels/{f}.rels").decode("utf-8")
+    except KeyError:
+        return {}
+    out = {}
+    for rel in re.findall(r"<Relationship [^>]*/?>", xml):
+        rid = re.search(r'Id="([^"]+)"', rel).group(1)
+        target = re.search(r'Target="([^"]+)"', rel).group(1)
+        if 'TargetMode="External"' not in rel:
+            out[rid] = posixpath.normpath(posixpath.join(d, target))
+    return out
+
+
+def embedded_pictures(path, sheet):
+    """{(row, col): image bytes} for the pictures on a sheet, by their top-left cell (1-based)."""
+    with zipfile.ZipFile(path) as z:
+        part = sheet_part(z, sheet)
+        drawing = next(t for t in rels_of(z, part).values() if "/drawings/" in t and t.endswith(".xml"))
+        media = rels_of(z, drawing)
+        xml = z.read(drawing).decode("utf-8")
+        pics = {}
+        for a in re.findall(r"<xdr:(?:oneCellAnchor|twoCellAnchor|absoluteAnchor)\b.*?</xdr:(?:oneCellAnchor|twoCellAnchor|absoluteAnchor)>", xml, re.S):
+            m = re.search(r"<xdr:from><xdr:col>(\d+)</xdr:col>.*?<xdr:row>(\d+)</xdr:row>", a, re.S)
+            e = re.search(r'r:embed="([^"]+)"', a)
+            if m and e and e.group(1) in media:
+                pics[(int(m.group(2)) + 1, int(m.group(1)) + 1)] = z.read(media[e.group(1)])
+    return pics
+
+
+def newest(pattern):
+    found = sorted(ROOT.glob(pattern), key=lambda f: f.stat().st_mtime)
+    return found[-1] if found else None
+
+
+def thumb(src):
+    """A JPEG thumbnail THUMB_H tall (src: path or bytes) -> (BytesIO, width, height at sheet size)."""
+    with Image.open(src if isinstance(src, Path) else io.BytesIO(src)) as im:
+        im = im.convert("RGB")
+        w = round(im.width * THUMB_H / im.height)
+        im = im.resize((w, THUMB_H), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=85)
+    buf.seek(0)
+    return buf, round(w * PIC_H / THUMB_H), PIC_H
+
+
+def place(ws, src, row, col, pad=6):
+    """Put a picture in a cell, its top-left corner a few px inside the cell. -> its width in px."""
+    buf, w, h = thumb(src)
+    img = XLImage(buf)
+    img.width, img.height = w, h
+    marker = AnchorMarker(col=col - 1, colOff=pixels_to_EMU(pad), row=row - 1, rowOff=pixels_to_EMU(pad))
+    img.anchor = OneCellAnchor(_from=marker, ext=XDRPositiveSize2D(pixels_to_EMU(w), pixels_to_EMU(h)))
+    ws.add_image(img)
+    return w
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--source", default=str(HERE / "EME Persons Dataset.xlsx"), help="the main roster workbook")
+    ap.add_argument("--out", default=str(HERE / "EME Persons Dataset V2.xlsx"))
+    a = ap.parse_args()
+
+    src = load_workbook(a.source, read_only=True)
+    roster = {}
+    for r in src["Roster"].iter_rows(min_row=4, values_only=True):
+        if r[0] and str(r[0]).startswith("P"):
+            roster[r[0]] = r
+    head = next(r for r in src["Roster"].iter_rows(min_row=1, max_row=10, values_only=True) if r[0] == "Person ID")
+    col = {h: i for i, h in enumerate(head) if h}
+    results = {}                                    # (pid, variant) -> still file name
+    for r in src["Results"].iter_rows(min_row=9, values_only=True):
+        if r[0] and r[1] and r[3] in VARIANTS:
+            results[(r[1], r[3])] = r[0]
+    comp_rows = {}                                  # (pid, variant) -> Composites row number
+    comp_head = None
+    for i, r in enumerate(src["Composites"].iter_rows(values_only=True), 1):
+        if r[0] == "File name":
+            comp_head = {h: j + 1 for j, h in enumerate(r) if h}
+        elif comp_head and r[0] and r[1]:
+            comp_rows[(r[1], r[3])] = (i, r)
+    src.close()
+    pics = embedded_pictures(a.source, "Composites")
+    klein_col, card_col = comp_head["Klein 4B BF16 with face pass"], comp_head["EME persona card"]
+    file_col = comp_head.get("Image file")
+
+    dev = [pid for pid, r in roster.items() if r[col["Pool"]] == "Dev"]
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Dev pool"
+    ws.sheet_properties.outlinePr.summaryBelow = False     # the person's row sits above its variants
+    ws.sheet_view.showGridLines = False
+
+    title = Font(name=FONT, size=14, bold=True)
+    hfont = Font(name=FONT, size=10, bold=True, color="FFFFFF")
+    hfill = PatternFill("solid", fgColor="1F3864")
+    pfont = Font(name=FONT, size=11, bold=True)
+    pfill = PatternFill("solid", fgColor="D9E1F2")
+    body = Font(name=FONT, size=10)
+    note_fill = PatternFill("solid", fgColor="FFF2CC")
+    thin = Side(style="thin", color="BFBFBF")
+    box = Border(top=thin, bottom=thin, left=thin, right=thin)
+    wrap = Alignment(vertical="top", wrap_text=True)
+
+    ws["A1"] = "EME Persons Dataset V2: dev pool"
+    ws["A1"].font = title
+    ws["A2"] = ("One group per person: the blue row says who they are, the rows under it are their variants. Use the "
+                "1 / 2 buttons at the top left, or the + / - beside each group, to collapse and expand. Portrait = the "
+                "roster still; Klein 4B BF16 = the latest TKM camera composite with the face pass; EME persona card = "
+                "the illustrator's card from that composite. Yellow column: your notes.")
+    ws["A2"].font = body
+    ws["A2"].alignment = Alignment(wrap_text=True, vertical="top")
+    ws.merge_cells("A2:G2")
+    ws.row_dimensions[2].height = 42
+
+    headers = ["Person / variant", "Details", "File name", "Portrait", "Klein 4B BF16 (latest)", "EME persona card", "Notes"]
+    for c, h in enumerate(headers, 1):
+        cell = ws.cell(row=4, column=c, value=h)
+        cell.font, cell.fill, cell.border = hfont, hfill, box
+        cell.alignment = Alignment(vertical="center", wrap_text=True)
+    ws.freeze_panes = "A5"
+    widths = {"A": 16, "B": 30, "C": 34, "D": 56, "E": 34, "F": 26, "G": 36}
+    for k, v in widths.items():
+        ws.column_dimensions[k].width = v
+
+    row, missing = 5, []
+    for pid in dev:
+        r = roster[pid]
+        get = lambda h: r[col[h]] if h in col and r[col[h]] is not None else ""
+        ws.cell(row=row, column=1, value=pid)
+        ws.cell(row=row, column=2, value=f"{get('Gender')}, {get('Age band')}, {get('Heritage (prompt)')}, Monk {get('Monk band')}")
+        ws.cell(row=row, column=3, value=f"Hair: {get('Hair')}. Top: {get('Top')}.")
+        for c in range(1, 8):
+            cell = ws.cell(row=row, column=c)
+            cell.font, cell.fill, cell.border, cell.alignment = (pfont if c == 1 else body), pfill, box, wrap
+        ws.merge_cells(start_row=row, start_column=3, end_row=row, end_column=7)
+        ws.row_dimensions[row].height = 30
+        row += 1
+        for v in VARIANTS:
+            name = results.get((pid, v))
+            ws.cell(row=row, column=1, value=v)
+            cr = comp_rows.get((pid, v))
+            # what the variant is: the headgear wording from the Composites sheet, else the file name's code
+            code = name.split("_")[2] if name and name.count("_") >= 3 else ""
+            detail = code.partition("-")[2].replace("-", " ").capitalize() if "-" in code else ""
+            if cr and v == "Headgear" and "Headgear" in comp_head and cr[1][comp_head["Headgear"] - 1]:
+                detail = cr[1][comp_head["Headgear"] - 1]
+            ws.cell(row=row, column=2, value=detail or None)
+            ws.cell(row=row, column=3, value=name)
+            for c in range(1, 8):
+                cell = ws.cell(row=row, column=c)
+                cell.font, cell.border, cell.alignment = body, box, wrap
+            ws.cell(row=row, column=7).fill = note_fill
+            # portrait: the newest roster still
+            still = newest(f"runs/*/named/{name}.png") if name else None
+            if still:
+                place(ws, still, row, 4)
+            else:
+                missing.append(f"{pid} {v} portrait")
+            # Klein composite and persona card: embedded in the main workbook, or the composite from disk
+            if cr:
+                crow, cvals = cr
+                on_disk = ROOT / cvals[file_col - 1] if file_col and cvals[file_col - 1] else None
+                klein = on_disk if on_disk and on_disk.is_file() else pics.get((crow, klein_col))
+                card = pics.get((crow, card_col))
+            else:
+                klein = card = None
+            for src_img, c, label in [(klein, 5, "Klein composite"), (card, 6, "persona card")]:
+                if src_img is not None:
+                    place(ws, src_img, row, c)
+                else:
+                    missing.append(f"{pid} {v} {label}")
+            ws.row_dimensions[row].height = ROW_H_PT
+            ws.row_dimensions[row].outlineLevel = 1
+            row += 1
+
+    ws.sheet_format.outlineLevelRow = 1
+    wb.save(a.out)
+    print(f"{a.out}: {len(dev)} people, {len(dev) * len(VARIANTS)} variant rows")
+    print("missing:", ", ".join(missing) if missing else "none")
+
+
+if __name__ == "__main__":
+    main()
