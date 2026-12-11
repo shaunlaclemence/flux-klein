@@ -138,6 +138,8 @@ Each image gets a random card (`--pick-seed`), and the ink is that card's colour
 `runs/<round>/duotones.json` and `cards.json`, so a rerun keeps them. The outputs are
 `named/<file>_DUOTONE.png` and `named/<file>_CARD.png`.
 
+To rerun this whole pass and time each image, use Illustrator v2: [illustrator_v2/README.md](../illustrator_v2/README.md).
+
 ### 6. Review workbook (V2)
 
 ```powershell

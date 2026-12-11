@@ -6,7 +6,7 @@ generation offline, and the repo root has the tools that put an illustration on 
 | I want to... | Use |
 |---|---|
 | See exactly what the app's illustrator makes from a frame | [`simulate.py`](simulate.py) with the `vidydocker/cardswap-q` container ([Run the app's illustrator](#run-the-apps-illustrator)) |
-| Card all 60 dev composites and time each one | [`run_pass.py`](run_pass.py) ([The full pass](#the-full-pass-all-60-dev-composites-timed)) |
+| Run Illustrator v2, the duotone avatar model, on all 60 dev images and time each one | [`illustrator_v2/`](../illustrator_v2/README.md) |
 | Run the same illustrator without Docker, on a Windows GPU | [`native_windows.py`](native_windows.py) ([Native Windows GPU](#native-windows-gpu)) |
 | Put an illustration (person on white) on a card front | [`compose_card.py`](../compose_card.py) ([Put an illustration on a card](#put-an-illustration-on-a-card)) |
 | Go from a photo to a finished duotone card front in one command | [`persona_card.py`](../persona_card.py) ([Photo in, card out](#photo-in-card-out-flux2-klein-duotone)) |
@@ -129,35 +129,6 @@ about 4.4 GB of VRAM while it runs. Stop it before running FLUX.2 [klein] on a s
 ```powershell
 docker stop imagegen-sim
 ```
-
-### The full pass: all 60 dev composites, timed
-
-[`run_pass.py`](run_pass.py) runs the illustrator on the dataset's 60 dev composites and times each card:
-
-1. Takes each composite from the Composites sheet of `dataset/EME Persons Dataset.xlsx`. They are the "Klein 4B BF16
-   with face pass" pictures. A fresh clone needs Git LFS for this (`git lfs pull`).
-2. Runs `simulate.py` on all 60.
-3. Prints one line per image, with gen and wall seconds and the crop, then a summary: the GPU, the first card (which
-   includes the model load), and the warm cards' mean, median, min and max.
-
-Start the illustrator (container or native), then run this from the repo root:
-
-```powershell
-uv run --python 3.12 --with mediapipe==0.10.21 --with pillow --with requests --with openpyxl python illustrator/run_pass.py
-```
-
-Options:
-- `--limit N`: run only the first N images, as a smoke test.
-- `--url`, `--out`: the service address and the output folder.
-
-Outputs go to `illustrator/out/`:
-- `frames/`: the extracted composites.
-- The usual four files per card.
-- `timings.csv`: one row per image.
-- `timings_summary.txt`: the summary.
-
-The service caches repeated inputs. Restart it before a pass you want timed, or the cards come back cached in under
-a second. The script warns when that happens.
 
 ## Native Windows GPU
 
