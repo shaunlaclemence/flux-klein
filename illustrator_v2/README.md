@@ -19,6 +19,18 @@ Requirements:
 - [uv](https://docs.astral.sh/uv/).
 - Internet on the first run: about 16 GB of Klein weights from Hugging Face, plus rembg's u2net.
 
+Use cmd, not an MSYS2 shell (UCRT64 or MINGW64). MSYS2 starts with a minimal PATH that leaves out Windows programs,
+so `uv`, `nvidia-smi` and Git LFS can be missing there even when they are installed.
+
+If `where uv` finds nothing, install uv, then open a new cmd window so it is on the PATH. It installs to
+`%USERPROFILE%\.local\bin`:
+
+```cmd
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+Then clone and run:
+
 ```cmd
 git lfs install
 git clone https://github.com/shaunlaclemence/flux-klein.git
