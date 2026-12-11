@@ -40,7 +40,20 @@ uv run flux_klein.py --check
 uv run illustrator_v2/run.py
 ```
 
-`flux_klein.py --check` confirms the GPU and the weights before the long run.
+`flux_klein.py --check` confirms that PyTorch sees the GPU. It downloads nothing.
+
+### Downloads
+
+Before the clock starts, `run.py` makes sure the two models are on disk. It prints `Models ready in N s` when they are:
+- rembg's u2net, 176 MB, to `%USERPROFILE%\.u2net\u2net.onnx`, checked against its md5.
+- FLUX.2 [klein] 4B, about 16 GB, to the Hugging Face cache.
+
+When a connection drops, the download resumes from where it stopped and retries, up to 100 times. Both models are
+skipped once they are there, so the timings never include a download. If it still gives up, run the same command
+again: it carries on from the partial files.
+
+On a slow or unreliable link, download the models once on their own: start the one-image run below, let it get past
+`Models ready`, then start the full pass.
 
 To try one image first:
 
@@ -67,7 +80,12 @@ prints a table with one row per image, then a summary.
 | `peak_gb` | Peak GPU memory |
 | `ink`, `card` | The duotone ink and card front the image was given |
 
-The summary has the GPU, the model load time, the first image, and the mean, median, min and max of the rest.
+The summary has:
+- the GPU, with one entry per GPU
+- the time spent checking the models
+- the model load time
+- the first image's time
+- the mean, median, min and max of the rest
 
 Everything goes in `runs/<round>/`, which is gitignored:
 

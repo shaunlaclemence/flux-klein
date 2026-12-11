@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["openpyxl"]
+# dependencies = ["openpyxl", "huggingface_hub"]
 # ///
 """Illustrator v2: the duotone avatar pass on the 60 dev composites, timed per image.
 
@@ -18,6 +18,10 @@ Each image's card (and so its ink) is copied from the dataset's V2 workbook into
 pass uses the same cards as the dataset. Without that, 5 of the 60 baselines would get a different card, because their
 cards were picked in an earlier round. --fresh-picks skips the copy and lets iterate.py pick.
 
+Before the clock starts, it downloads the two models the pass needs, resuming and retrying when a connection drops:
+rembg's u2net (176 MB, to ~/.u2net) and the FLUX.2 [klein] 4B weights (about 16 GB, to the Hugging Face cache). Both are
+skipped when already there, so the timings never include a download.
+
 For each image it prints and records:
   gen_s    Klein's generation time, as iterate.py measures it (the manifest's "seconds")
   total_s  the whole image: background removal, generation and card compose
@@ -27,6 +31,7 @@ The first image's total also includes the model load. Outputs, in runs/<round>/:
 """
 import argparse
 import csv
+import hashlib
 import json
 import os
 import re
@@ -34,10 +39,20 @@ import statistics
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# rembg's u2net, as rembg downloads it. rembg uses ~/.u2net/u2net.onnx when it is already there.
+U2NET_URL = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx"
+U2NET_MD5 = "60024c5c889badc19c04ad937298a77b"
+U2NET_PATH = Path.home() / ".u2net" / "u2net.onnx"
+# flux_klein.py MODEL_ID, and the files Flux2KleinPipeline.from_pretrained loads from it.
+KLEIN_ID = "black-forest-labs/FLUX.2-klein-4B"
+KLEIN_FILES = ["model_index.json", "scheduler/*", "text_encoder/*", "tokenizer/*", "transformer/*", "vae/*"]
+ATTEMPTS = 100
 DONE = re.compile(r"runs[\\/][^\\/]+[\\/]named[\\/](\S+)_DUOTONE\.png: (.+), on (.+)$")
 LOADED = re.compile(r"Model \((\w+)\) loaded in (\d+) s, offload: (\S+)")
 
@@ -64,10 +79,71 @@ def dataset_cards():
     return picks
 
 
+def md5(path):
+    h = hashlib.md5()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(2**20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def prefetch_u2net():
+    """Download u2net.onnx, resuming after each dropped connection, and check its md5."""
+    if U2NET_PATH.is_file() and md5(U2NET_PATH) == U2NET_MD5:
+        return
+    U2NET_PATH.parent.mkdir(parents=True, exist_ok=True)
+    part = U2NET_PATH.with_suffix(".onnx.part")
+    for attempt in range(1, ATTEMPTS + 1):
+        have = part.stat().st_size if part.exists() else 0
+        req = urllib.request.Request(U2NET_URL, headers={"Range": f"bytes={have}-"} if have else {})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                if have and r.status != 206:      # the server ignored the range: start again
+                    have = 0
+                size = have + int(r.headers.get("Content-Length", 0))
+                with part.open("ab" if have else "wb") as f:
+                    while block := r.read(2**20):
+                        f.write(block)
+                        have += len(block)
+                        print(f"\r  u2net.onnx {have / 2**20:.0f} / {size / 2**20:.0f} MB", end="", flush=True)
+            print()
+            if md5(part) == U2NET_MD5:
+                part.replace(U2NET_PATH)
+                return
+            print("  u2net.onnx failed its checksum; downloading it again")
+            part.unlink()
+        except Exception as e:      # dropped connections surface as URLError, OSError or http.client.IncompleteRead
+            if isinstance(e, urllib.error.HTTPError) and e.code == 416:   # the .part is already whole
+                if md5(part) == U2NET_MD5:
+                    part.replace(U2NET_PATH)
+                    return
+                part.unlink()
+                continue
+            print(f"\n  u2net.onnx: {type(e).__name__}: {e}; retrying ({attempt}/{ATTEMPTS})", flush=True)
+            time.sleep(5)
+    sys.exit(f"Could not download {U2NET_URL}. Download it by hand to {U2NET_PATH}, then run again.")
+
+
+def prefetch_klein():
+    """Download the Klein weights into the Hugging Face cache, retrying; each retry resumes the partial files."""
+    from huggingface_hub import snapshot_download
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            snapshot_download(KLEIN_ID, allow_patterns=KLEIN_FILES)
+            return
+        except KeyboardInterrupt:
+            raise
+        except Exception as e:
+            print(f"  {KLEIN_ID}: {type(e).__name__}: {str(e)[:200]}; retrying ({attempt}/{ATTEMPTS})", flush=True)
+            time.sleep(10)
+    sys.exit(f"Could not download {KLEIN_ID}. Run again to resume.")
+
+
 def gpu_name():
     try:
-        return subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
-                              capture_output=True, text=True, timeout=20).stdout.strip() or "unknown"
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
+                             capture_output=True, text=True, timeout=20).stdout
+        return "; ".join(l.strip() for l in out.splitlines() if l.strip()) or "unknown"
     except (OSError, subprocess.SubprocessError):
         return "unknown"
 
@@ -85,6 +161,12 @@ def main():
         picks = dataset_cards()
         (out / "cards.json").write_text(json.dumps(picks, indent=1), encoding="utf-8")
         print(f"Using the dataset's card picks for {len(picks)} images (from the V2 workbook)", flush=True)
+    t0 = time.time()
+    print("Checking the models (downloads only what is missing; not part of the timings)", flush=True)
+    prefetch_u2net()
+    prefetch_klein()
+    downloads = time.time() - t0
+    print(f"Models ready in {downloads:.0f} s", flush=True)
 
     cmd = ["uv", "run", "iterate.py", "duotone", "--round", a.round, *rest]
     print("Running:", " ".join(cmd), flush=True)
@@ -132,11 +214,11 @@ def main():
     lines = [f"Illustrator v2 (duotone avatar) pass, round {a.round}, {datetime.now():%Y-%m-%d %H:%M}",
              f"GPU: {gpu_name()}",
              f"Images: {len(rows)} done, exit code {proc.returncode}",
-             f"Total time: {total:.0f} s ({total / 60:.1f} min)"]
+             f"Total time: {total:.0f} s ({total / 60:.1f} min), after {downloads:.0f} s checking the models"]
     if load:
         lines.append(f"Model load: {load['seconds']} s ({load['variant']}, offload {load['offload']})")
     if rows:
-        lines.append(f"First image total (includes model load and first downloads): {rows[0]['total_s']:.1f} s")
+        lines.append(f"First image total (includes the model load): {rows[0]['total_s']:.1f} s")
     if gens:
         lines.append(f"Generation, all images: mean {statistics.mean(gens):.1f} s, median {statistics.median(gens):.1f} s, "
                      f"min {min(gens):.1f} s, max {max(gens):.1f} s")
